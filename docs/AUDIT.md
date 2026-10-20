@@ -247,7 +247,7 @@ and with the linter only.
 | H12 | Boot with an old `spool_status.g`: assignments survive and the file is rewritten | D6 migration |
 | H13 | Multi-tool/IDEX: `M584 E` with several AFC extruders, offsets and axis mapping per tool, `M567` per tool (T0 then T4) | B18/B19/B56 |
 | H14 | Pull filament out of the current lane during a print: pause, unload, backup lane takes over (or the menu); resume prints again | B09/B10, P3-04 |
-| H15 | `Lane - Map Tool` swap, then a print with both tools | P3-03 |
+| H15 | `Lane - Map Tool` swap, then a print with both tools; a mapped tool debits the mapped lane's spool | P3-03, B57 |
 | H16 | Buffer: advance switch → 0.95, released → 1.0; both switches at once → pause | B38, P3-06 |
 | H17 | LEDs: colours per lane, reversed strip, filament colour, `Test - LEDs` | B50, P3-07 |
 | H18 | Tip forming without a cutter; slicer purge length (`C`); low-spool warning | P3-09, P3-05, P4-05 |

@@ -15,8 +15,8 @@ if exists(global.AFC_boot_check_pending) && global.AFC_boot_check_pending && sta
 ; Check if Spool Tracking feature is actually enabled
 if exists(global.Machine_features) && global.Machine_features[7] == 1
     
-    ; Ensure a tool is currently loaded and active
-    if move.motionSystems[0].currentTool != -1
+    ; Ensure an AFC tool is currently loaded and active
+    if move.motionSystems[0].currentTool >= 0 && move.motionSystems[0].currentTool < #global.AFC_tool_map
         var extIdx = tools[move.motionSystems[0].currentTool].filamentExtruder
         
         ; Verify the tool actually has a valid filament extruder configured
@@ -34,8 +34,9 @@ if exists(global.Machine_features) && global.Machine_features[7] == 1
             
             ; Only process if a measurable amount of filament was actually pushed forward past the high-water mark
             elif var.diff > 0.05
-                var u = global.Tool_to_AFC[move.motionSystems[0].currentTool][0]
-                var l = global.Tool_to_AFC[move.motionSystems[0].currentTool][1]
+                ; Debit the lane the tool draws from (AFC_tool_map), not its native lane, as tfree.g does (B57)
+                var u = global.AFC_tool_map[move.motionSystems[0].currentTool][0]
+                var l = global.AFC_tool_map[move.motionSystems[0].currentTool][1]
                 
                 ; Verify the lane actually has a physical Spool ID assigned
                 if global.spool_active_data[var.u][var.l][0] != -1
