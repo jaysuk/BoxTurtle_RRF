@@ -173,7 +173,7 @@ For assigned lanes, executes `0:/spools/<id>.g` into `spool_load_temp`, copies 1
 Serialises `spool_active_data[u][l]` to `0:/spools/<id>.g` (JSON comment + `set global.spool_load_temp = {…}`) and syncs `AFC_lanes[..][4]`. Missing params / no spool → message and `M99` (it runs inside tool changes, so it never aborts). Strings containing `"` would break the file.
 
 ### `sys/daemon.g` (repo **sys/**daemon.g)
-Every ~10 s: (1) once after boot, runs boot_check.g (see above); (2) if spool tracking and a tool is active, deduct extrusion beyond the **high-water mark** `spool_extrusion_baseline` (retract + un-retract is not counted; a jump of more than 50 mm back = `G92 E0`, restart without deducting), update first/last-used dates, flush to SD each 1000 mm. B13 fixed.
+Every ~10 s: (1) once after boot, runs boot_check.g (see above); (2) if spool tracking and an AFC tool (`< #AFC_tool_map`) is active, deduct from the spool of the lane the tool draws from (`AFC_tool_map[t]`, not its native lane) the extrusion beyond the **high-water mark** `spool_extrusion_baseline` (retract + un-retract is not counted; a jump of more than 50 mm back = `G92 E0`, restart without deducting), update first/last-used dates, flush to SD each 1000 mm. B13, B57 fixed.
 
 ### `daemon.g` (repo root) – **deleted** (dead duplicate with typos, B12 fixed in P3-02).
 
