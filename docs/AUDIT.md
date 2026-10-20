@@ -1,8 +1,8 @@
 # BoxTurtle_RRF – Macro Audit (RRF only)
 
 Baseline: branch `Next` @ `cb3c7ad`, audited 2026-10-04. Every file in `sys/`, `macros/`, root `daemon.g` and
-`btncmd.json` was read. Architecture and references: [maintainers/](maintainers/). A Klipper comparison is a separate,
-later pass.
+`btncmd.json` was read. Architecture and references: [maintainers/](maintainers/). The Klipper comparison
+(2026-10-20) is [KLIPPER_GAP_ANALYSIS.md](KLIPPER_GAP_ANALYSIS.md); it added B57–B59 and the gap register G18–G42.
 
 **Status column:** `open` until fixed; when fixing, change it to `fixed <commit>` so this list stays the single tracker.
 **Verification (2026-10-04):** every RRF-behaviour claim was checked against RRF source (`3.7-dev` @ `72032c5`), the
@@ -59,6 +59,7 @@ Lint baseline at audit time: `docs/maintainers/tools/lint.mjs` → 49 findings /
 | B23 | `brush_deploy.g`, `brush_retract.g`, `brush_safe_deploy.g`, `brush_safe_retract.g`; `brush.g:48,81`; `README.md:22` | Shipped files are the author's machine (U axis 59.5/1, `G1 X115 Y200`). brush.g runs them whenever `Machine_brush[8]` is true; README says to create them in `0:/sys/AFC/` but code looks in `Macros/`. safe_* move Z to `[2]` instead of `[18]`. | Servo-brush users get unexpected U/XY moves or errors. | Ship as `.example`; fix README path; use `[18]`. | fixed (P2-08) |
 | B36 | `macros/Lane - Unload:40-49` | No check that the lane is the active tool. | Pulls filament through a loaded extruder. | If `state.currentTool == t` → `T-1` first (or refuse). | fixed (P2-01, in unload.g) |
 | B44 | every `abort` in `tpre.g`, `tpost.g`, `tfree.g`, `cut.g`, `kick.g`, `load_with_*`, `extruder_setup.g`, `axis_setup.g` | **Verified:** `abort` → `GCodes::AbortPrint` aborts all nested files and, on the print-file channel (where tool-change macros run during a job), calls `StopPrint` – the print is **cancelled**, not paused. The abort paths also leave `'f` visible, pins/endstops bound, LED blue. | A recoverable failure mid-print destroys the job instead of letting the user fix it and resume. | Central error handler (I07): clean up, `M25` pause when printing, message; reserve `abort` for idle-only macros. | fixed (P2-01) |
+| B58 | `tpost.g` (`M591 P1 D<AFC ext> C{AFC_load_switch[u][l]}`), `filament-error.g` | Runout is sensed on the lane **load** switch. On the BoxTurtle the load switch (`EXT1..4` = `SW7..10`) sits **after** the lane's drive gears (Klipper ejects by retracting until the load sensor clears and then a further `extruder_clear_dis` 50 mm "to clear the extruder gears"; its prep load drives the motor until the load sensor sees filament). When the switch opens, the tail has already left the gears. *(hardware check)* | `T-1` in filament-error.g cannot pull the tail back with the lane motor: the hub never clears → afc_error → the print stays paused with the tail in the bowden; infinite spool cannot load the backup lane (tpre refuses an occupied hub). | Sense runout on the **prep** switch (before the gears), as Klipper does (`handle_prep_runout`: prep open while load still sees filament). The prep pin is bound as a lane-trigger `M950 J` at boot, so either free/rebind it around the print for `M591`, or keep the J and use an `M581.1` trigger on `sensors.gpIn[prepJ].value == 0` with `R1`. See [KLIPPER_GAP_ANALYSIS.md](KLIPPER_GAP_ANALYSIS.md) G19. | open |
 | B41 | `park.g:15,32-33`, `poop.g:48`, `kick.g:28-29`, `cut.g:73`, `brush.g:55`; defaults `-1` in `Machine_Vars_Setup.g` | No validation of positions; `park.g` reads `param.A` without `exists`. RRF 3.7 makes unreachable G1 targets an **error** (previously clamped). | Feature enabled with defaults → crash into limits (3.6) or error mid tool-change (3.7). | Boot-time config validation (I05). | fixed (P2-04 config_check; park.g still reads param.A unchecked) |
 ### 1.3 Medium
 
@@ -85,6 +86,7 @@ Lint baseline at audit time: `docs/maintainers/tools/lint.mjs` → 49 findings /
 | B47 | `tpost.g:45-48` | Prime of up to 125 mm at lane load speed (35 mm/s) straight through a hot nozzle when cut is disabled. | Fast to melt zone, then extruder-limited speed. | fixed (P2-09) |
 | B48 | `tpost.g:45-46` + `poop.g:40-43` | With cut enabled, prime only reaches the cutter; the old stub (cutter→nozzle minus retract, ~60 mm) is pushed out first, so a 72 mm poop purges only ~12 mm of new filament. | Define purge as "new filament through nozzle" and add stub length. | fixed (P3-05) |
 | B56 | `calculate_tools.g:122-141` | Every AFC tool is created with `G10 P<t> X0 Y0 Z0` and no `X`/`Y` axis mapping, so the printer tool's offsets (`tools[t].offsets`) and IDEX axis mapping (`tools[t].axes`, e.g. U used as X) are lost when the AFC tools replace it. | Copy both from the printer tool the unit feeds (plan P2-06). | fixed (P2-06, needs IDEX hardware check) |
+| B57 | `sys/daemon.g` (`var u = global.Tool_to_AFC[move.motionSystems[0].currentTool][0]`) | Spool usage is deducted from the current tool's **native** lane (`Tool_to_AFC`) instead of the lane it draws from (`AFC_tool_map`). tfree.g and the low-spool block of the same daemon use `AFC_tool_map`. After `Lane - Map Tool` or an infinite-spool swap the wrong spool is debited and the wrong spool file is written; tfree then debits only the last chunk from the right spool. | Use `global.AFC_tool_map[currentTool]` for `u`/`l`. | open |
 | B49 | `tfree.g:173` vs `Lane - Measure First:105` | Method-1 unload backs off `hub_retract-10`; measurement used full `hub_retract` → park position differs from `[1]`. | Use the same distance. | fixed (P2-09) |
 ### 1.4 Low / cosmetic
 
@@ -100,6 +102,7 @@ Lint baseline at audit time: `docs/maintainers/tools/lint.mjs` → 49 findings /
 | B50 | `leds.g:104-107` | One `M150` per LED over CAN (24+ commands per refresh on Longboi). | fixed (P3-07) |
 | B53 | `AFC_user_vars-*.example:111-135` | Commented example trigger/J numbers don't match the automatic allocation. | fixed (P2-04) |
 | B54 | `sys/start_after_delay.g:99` | `M118 S"Print start time is " ^ var.RunTime` – concatenation outside braces; RRF reads the rest as parameters (gcode-core lint: unknown parameters V, A, U, N, I). | fixed (P1-09) |
+| B59 | `tip_form.g` (ramming: `G1 E{var.ram_len}` then `G1 E{-var.ram_len}`) | Ramming extrudes the ramming length and immediately retracts the same length, and `AFC_tip_retracted` ignores it. The reference algorithm (Klipper `AFC_form_tip`, Prusa) only pushes, in 14 steps of rising speed, before the separation move; it also restores the temperature afterwards. | open |
 | B55 | `AFC_Units_Setup.g:115`, user-vars examples:298 | **Keep the `+0.0001`.** RRF rounds `10*x` to the nearest driver (±0.002, so truncation was never the issue), but a number written without a decimal point is an **integer**, and an integer driver id inside an array (`M584 E{array}`) is read as main-board driver *N* (`ConvertToDriverId`: `DriverId(0, n)`) – `119` becomes driver `0.119`. The offset guarantees a float so the `.0` lane survives. Remaining gap: user overrides written as integers (`{0,1,2,3}`) break lanes 1-3 (119+1 = board 120) – document "always write `0.0, 0.1, …`" in the examples and check it in config_check (P2-04). | info |
 
 ---
@@ -139,6 +142,10 @@ fault trigger; P3-06) · G09 lane metadata (`Lane - Set Filament`, LED colours; 
 done) · G13 DC speed/PWM and load assist (the hub-recovery part of G13 is `boot_check`/`Lane - Unload to Hub`) · G14 LED states (red on
 error, yellow attention, filament colour) · G15 IDEX stage 1 (one motion system) · G16 `afc.log` · open: G10 weight-based tracking /
 Spoolman, G12 jam detection (only the buffer fault trigger), G17 per-filament defaults.
+
+**Klipper comparison (2026-10-20):** gaps G18–G42 (toolhead sensors, prep-switch runout, buffer parity, print current,
+espooler assist, load speed profile, recovery macros, bypass, removal detection, stats, stress test, hooks, …) are in
+[KLIPPER_GAP_ANALYSIS.md](KLIPPER_GAP_ANALYSIS.md) §8 with priorities; §9 there is the recommended order.
 
 | ID | Gap | Notes |
 |---|---|---|

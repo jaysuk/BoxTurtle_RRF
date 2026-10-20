@@ -15,6 +15,8 @@ hardware verification.
 | [docs/maintainers/RRF_NOTES.md](docs/maintainers/RRF_NOTES.md) | RRF language rules, OM units, 3.6/3.7 behaviour this code depends on |
 | [docs/AUDIT.md](docs/AUDIT.md) | Issue tracker: bugs `Bxx`, improvements `Ixx`, gaps `Gxx`, RRF 3.7 adoption `Rxx`, doc errors `Dxx` |
 | [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | **Ordered task list for fixing/extending the macros** – follow it, ask the D1-D6 decisions first |
+| [docs/KLIPPER_GAP_ANALYSIS.md](docs/KLIPPER_GAP_ANALYSIS.md) | Comparison with the Klipper AFC add-on (v1.2.0 @ `5ea84ea`): flows, every file, every Klipper command/setting, gap register G18–G42, recommended order |
+| [docs/KLIPPER_PARITY_PLAN.md](docs/KLIPPER_PARITY_PLAN.md) | **Task list for closing every Klipper gap** (K0–K8, decisions KD1–KD7 to ask first, gap ↔ task map) |
 
 `README.md` and `DOCUMENTATION.md` are user-facing and partly wrong (AUDIT §5) – don't use them as a source of truth.
 
@@ -68,5 +70,5 @@ For a question the tools can't answer, read RRF source (`Duet3D/RepRapFirmware`,
 
 ## Roadmap context
 The audit (2026-10-04) is RRF-only and the whole IMPLEMENTATION_PLAN is implemented in the working tree (see the status block at its top
-for deviations). **Nothing has run on a printer**: AUDIT §7 is the hardware checklist. Next planned phase: a feature-by-feature
-comparison with the Klipper AFC implementation (ArmoredTurtle AFC-Klipper-Add-On); the open gaps (AUDIT §3) are the starting point.
+for deviations). **Nothing has run on a printer**: AUDIT §7 is the hardware checklist. The Klipper comparison
+(AFCProject/AFC-Klipper-Add-On) is done: docs/KLIPPER_GAP_ANALYSIS.md (new defects B57–B59, gaps G18–G42, order in its §9).
