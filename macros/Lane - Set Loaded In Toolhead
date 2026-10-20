@@ -1,0 +1,89 @@
+; ==========================================================================================
+; Lane - Set Loaded In Toolhead
+; Declares that a lane's filament is already loaded in the toolhead, without moving anything (Klipper SET_LANE_LOADED).
+; Use it after loading by hand or after fixing a failed tool change: the tool that draws from the lane is selected WITHOUT
+; tpre/tpost (T<n> P0), the lane is synced to the AFC extruder (tool_load_no_files.g), the in-print sensors are armed
+; (buffer triggers, runout monitor), spool tracking starts, the LED turns blue and the status is saved.
+; Another tool that is still selected is cleared first (Lane - Clear Toolhead). Refused while a print is running
+; (allowed while it is paused).
+; param.A tool number of the lane (its native tool; no menus, no confirmation)
+; ==========================================================================================
+
+var unit_number = 0
+var lane_number = 0
+var lane_tool = 0
+var tool_number = -1
+var current = move.motionSystems[0].currentTool
+var errors = 0
+
+; --- 1. Lane ---
+if exists(param.A)
+    if param.A < 0 || param.A >= global.AFC_unit_total_available_lanes
+        M291 P{"Lane - Set Loaded In Toolhead: " ^ param.A ^ " is not an AFC tool."} R"Lane - Set Loaded In Toolhead" S2
+        M99
+    set var.lane_tool = param.A
+    set var.unit_number = global.Tool_to_AFC[var.lane_tool][0]
+    set var.lane_number = global.Tool_to_AFC[var.lane_tool][1]
+else
+    if #global.M291_data[0] != 1
+        M291 P"Select the Unit" K{global.M291_data[0]} S4 J2
+        if result == -1                                                                ; cancelled
+            M99
+        set var.unit_number = input
+    M291 P"Select the lane that is loaded in the toolhead" K{global.M291_data[1][var.unit_number]} S4 J2
+    if result == -1                                                                    ; cancelled
+        M99
+    set var.lane_number = input
+    set var.lane_tool = global.AFC_lane_to_tool[var.unit_number][var.lane_number]
+
+if job.file.fileName != null && state.status != "paused"
+    M291 P"A print is running. Pause it first." R"Lane - Set Loaded In Toolhead" S2
+    M99
+
+if !global.AFC_lanes[var.unit_number][var.lane_number][0]
+    M291 P{"Unit " ^ var.unit_number ^ " Lane " ^ var.lane_number ^ " is not marked as loaded. Run Lane - Mark Loaded first."} R"Lane - Set Loaded In Toolhead" S2
+    M99
+
+; --- 2. The RRF tool that draws from this lane (the tool map may have moved it away from its native tool) ---
+while iterations < #global.AFC_tool_map
+    if global.AFC_tool_map[iterations][0] == var.unit_number && global.AFC_tool_map[iterations][1] == var.lane_number
+        set var.tool_number = iterations
+        break
+if var.tool_number == -1
+    set var.tool_number = var.lane_tool
+
+; --- 3. Another tool is selected: clear it first (like Klipper, which unsets the previous lane) ---
+if var.current != -1 && var.current != var.tool_number
+    if !exists(param.A)
+        M291 P{"T" ^ var.current ^ " is selected. Clear it from the toolhead (no filament is moved) and set T" ^ var.tool_number ^ " instead?"} R"Lane - Set Loaded In Toolhead" S3 J2
+        if result == -1                                                                ; cancelled
+            M99
+    M98 P"0:/macros/Lane - Clear Toolhead" S1
+    if move.motionSystems[0].currentTool != -1
+        M291 P{"T" ^ var.current ^ " could not be cleared. Nothing was changed."} R"Lane - Set Loaded In Toolhead" S2
+        M99
+
+; --- 4. Select without tpre/tpost and sync the lane to the AFC extruder ---
+if move.motionSystems[0].currentTool != var.tool_number
+    T{var.tool_number} P0
+set var.errors = global.AFC_error_count
+M98 P"0:/sys/AFC/Macros/tool_load_no_files.g" A{var.tool_number}                  ; axis + extruder mapping (print current), LED blue
+M400
+if global.AFC_error_count != var.errors                                            ; extruder_setup.g reported a failure
+    M99
+
+; --- 5. In-print sensors, spool tracking, state ---
+M98 P"0:/sys/AFC/Macros/tool_sensors.g" A{var.tool_number} B1                     ; buffer J inputs + triggers, fault trigger, runout monitor
+if global.Machine_features[7] == 1
+    var extIdx = tools[var.tool_number].filamentExtruder
+    if var.extIdx != -1
+        set global.spool_extrusion_baseline[var.tool_number] = move.extruders[var.extIdx].position   ; count from here (no G92: a paused print keeps its E position)
+        set global.spool_unsaved_extrusion[var.tool_number] = 0.0
+    set global.spool_tracking[var.unit_number][var.lane_number][1] = true
+set global.Machine_tpre_failed = false
+set global.AFC_loaded_tool = var.tool_number                                       ; also while the boot check is still pending
+M98 P"0:/sys/AFC/Macros/leds.g"
+M98 P"0:/sys/AFC/Macros/save_status.g"
+M98 P"0:/sys/AFC/Macros/afc_log.g" S{"T" ^ var.tool_number ^ " set as loaded in the toolhead by hand (Unit " ^ var.unit_number ^ " Lane " ^ var.lane_number ^ ")"}
+
+M291 P{"T" ^ var.tool_number ^ " (Unit " ^ var.unit_number ^ " Lane " ^ var.lane_number ^ ") is now loaded in the toolhead."} R"Lane - Set Loaded In Toolhead" S1 T3
