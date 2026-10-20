@@ -42,9 +42,10 @@ What it lacks compared with Klipper falls into five groups:
 2. **Buffer control.** Klipper latches ±10 % (configurable, live-tunable) and pauses when the buffer stays at one end
    for too long. RRF uses fixed ±5 %, drops back to 1:1 on release, and only detects "both switches active" (`G20`).
 3. **Spool hardware.** No print-time espooler assist, no PWM rewind scaled to the spool, no lower stepper current while
-   printing (`G21`, `G22`).
+   printing (`G22`; the print current `G21` is now implemented).
 4. **Recovery and operator tooling.** No manual lane jog, no "set/unset loaded in toolhead", no bypass mode, no
-   load/unload stress test, no statistics, no live-tunable settings with save (`G24`–`G28`, `G34`).
+   load/unload stress test, no statistics, no live-tunable settings with save (`G25`–`G28`, `G34`; the jog and set/unset
+   loaded in toolhead commands `G24` are now implemented).
 5. **Ecosystem.** Spoolman, Moonraker lane data for the slicer, Mainsail/Fluidd AFC panel, TD-1, NFC "next spool",
    toolchangers and other unit types (`G10`, `G35`–`G41`). Most of these need a host, which RRF standalone does not have.
 
@@ -63,9 +64,9 @@ What it lacks compared with Klipper falls into five groups:
 | 1 | B58 + `G19` runout on the prep switch, hub/toolhead break detection | Infinite spool and runout recovery depend on it | M |
 | 2 | `G20` buffer: latching multiplier, configurable/tunable factors, clog/not-feeding detection | Print quality and jam detection; Klipper's main in-print safety net | M |
 | 3 | `G18` toolhead sensors (pre/post gears) for load verification, unload verification and runout | Today a load is only verified up to the TurtleNeck/extruder input switch, and an unload never checks that the toolhead is empty | M |
-| 4 | `G24` manual recovery commands (lane jog, set/unset loaded in toolhead) | Recovery after a pause currently needs console G-code | S |
-| 5 | `G21` lane print current | Lane steppers run at load current for the whole print | S |
-| 6 | `G23` two-stage load (fast bowden move, slow homing) | Default load is 35 mm/s homing all the way; Klipper 150 mm/s then homes | S |
+| 4 | `G24` manual recovery commands (lane jog, set/unset loaded in toolhead) | Recovery after a pause currently needs console G-code – **done** `Lane - Move`, `Lane - Set Loaded In Toolhead`, `Lane - Clear Toolhead` | S |
+| 5 | `G21` lane print current | Lane steppers run at load current for the whole print – **done** `AFC_print_current` | S |
+| 6 | `G23` two-stage load (fast bowden move, slow homing) | Default load is 35 mm/s homing all the way; Klipper 150 mm/s then homes – **done** `AFC_long_move_speed`/`AFC_load_undershoot` (no quiet mode) | S |
 | 7 | `G26` lane removal detection when idle | A lane emptied by hand stays "loaded" until marked | S |
 | 8 | `G29` user hooks (post load/unload, pre-load park, per-lane custom load/unload) | Customisation without editing release macros | S |
 | 9 | `G22` espooler assist / proportional rewind | Full spools, loose windings | M |
@@ -284,15 +285,15 @@ Legend for the **Gap** column: ✅ parity or better · ◐ partial · ✗ missin
 | `cut.g` | `macros/Cut.cfg` (`AFC_CUT`, `_MOVE_TO_CUTTER_PIN`, `_DO_CUT_MOTION`, `_CLEAR_PIN`, `_CUTTER_SERVO`) | Missing in RRF: safe approach/exit around the pin (`safe_margin_xy`, `safe_move_first` – RRF's `Machine_cut_safe_margin` is unused), pin Z location, servo-extended pin, restore position (`Machine_cut_restore_pos` unused), cut accel, AWD/IDEX currents, negative rip with lane assist, skew disable. Same: count, fast/slow, dwell, rip, pushback, PA restore, current boost | ◐ `G33` |
 | `dc_motors.g` | `AFC_assist.Espooler` | Klipper: forward assist during the print when the spool is below 500 g (kick start 70 ms, cruise time from weight), rewind PWM proportional to speed and spool diameter, N20 brake then coast, runtime stats. RRF: on/off (optional fixed PWM) only during unload / optional load assist; `O` lets the motor coast | ◐ `G22` |
 | `debug.g` | `logger.debug` | ✅ | ✅ |
-| `extruder_setup.g` | `sync_to_extruder` / `unsync_to_extruder` (+ print/load current) | Klipper switches TMC current between load and print current | ◐ `G21` |
+| `extruder_setup.g` | `sync_to_extruder` / `unsync_to_extruder` (+ print/load current) | Klipper switches TMC current between load and print current. RRF: `B1` applies `AFC_print_current[u]`, `B0`/`B2` restore the lane current | ✅ `G21` |
 | `filament-error.g` | `AFCLane._perform_infinite_runout`, `_perform_pause_runout`, `handle_prep_runout`, `handle_hub_runout`, `handle_toolhead_runout` | Sensor position (B58); no hub/toolhead break detection; Klipper ejects the empty lane and resumes without user action; RRF leaves the tail for the user. RRF offers an interactive reload/other-lane menu (Klipper only pauses) | ◐ B58 `G19` |
 | `gather_machine_info.g` | – (Klipper reads extruder objects directly) | platform | ✅ |
 | `hex_to_rgb.g` | `AFC_functions.HexConvert`, `HexToLedString` | ✅ | ✅ |
 | `kick.g` | `macros/Kick.cfg` | Equivalent; Klipper checks the end point against axis limits and dual-carriage limits; RRF validates positions | ✅ |
 | `leds.g` | `AFC_led` + unit `lane_*` LED methods | RRF: 7 colour codes, filament colour for "ready". Klipper: configurable RGBW per state (fault, ready, not ready, loading, unloading, tool loaded, tool loaded idle, tool unloaded), spool illumination LED, logo LEDs, buffer LED, toolhead status/nozzle LEDs, `TURN_ON/OFF_AFC_LED`, look-ahead-timed updates | ◐ `G14` |
-| `load_with_turtleneck.g` | `load_sequence` with `pin_tool_start: buffer` | Klipper: fast move then slow homing (`load_then_home`, `load_undershoot` 20 mm), retries with 100 mm back-off, then retract until the advance switch releases to confirm. RRF: single homing move at load speed, then fixed `tn_retract` back-off | ◐ `G23` |
+| `load_with_turtleneck.g` | `load_sequence` with `pin_tool_start: buffer` | Klipper: fast move then slow homing (`load_then_home`, `load_undershoot` 20 mm), retries with 100 mm back-off, then retract until the advance switch releases to confirm. RRF: fast `H4` to `[2] − AFC_load_undershoot` at `AFC_long_move_speed`, then homing at load speed, then fixed `tn_retract` back-off; no retries, no release check | ◐ `G23` done, retries open |
 | `load_with_length.g` | – | Klipper has no sensorless load | ✅ RRF only |
-| `load_with_preload.g` | `load_sequence` with `pin_tool_start` sensor | Klipper also uses a `tool_end` sensor and retries | ◐ `G18` |
+| `load_with_preload.g` | `load_sequence` with `pin_tool_start` sensor | Klipper also uses a `tool_end` sensor and retries. Two-stage load as in load_with_turtleneck (`G23`) | ◐ `G18` |
 | `park.g` | `macros/Park.cfg` | Klipper: Z hop from current Z, optional lower `park_z` after the move (less ooze), per-extruder vars | ◐ |
 | `poop.g` | `macros/Poop.cfg` (+ `AFC_poop.py`) | Same algorithm (segmented blobs, triangular Z taper). Klipper adds `purge_cool_time` per blob, `purge_z`, `restore_position`; RRF adds the old-stub length when cutting (B48) | ✅ |
 | `purge.g` | – | RRF only | ✅ |
@@ -302,7 +303,7 @@ Legend for the **Gap** column: ✅ parity or better · ◐ partial · ✗ missin
 | `step_through_macro.g` | – | dead code (no callers) | – |
 | `tfree.g` | `TOOL_UNLOAD` / `unload_sequence` / `do_tool_cut_tip_form` | §3.4. Missing: verify the toolhead is empty (sensor), unload attempts, espooler-assisted rewind, separate unload bowden length, hub cutter, `post_unload_macro`, z-hop | ◐ `G18` `G22` `G29` `G32` |
 | `tip_form.g` | `AFC_form_tip.tip_form` | Same parameters. Differences: B59 ramming; Klipper's separation is −15 mm then 70/20/10 % of the rest at falling speeds, RRF two moves; Klipper ramps cooling speeds linearly, RRF first slow then fast; Klipper restores the temperature afterwards; `TEST/GET/SET_TIP_FORMING` commands | ◐ B59 |
-| `tool_load_no_files.g` | `SET_LANE_LOADED` (sync + set tooled) | RRF has no user macro around it (`G24`) | ◐ |
+| `tool_load_no_files.g` | `SET_LANE_LOADED` (sync + set tooled) | Wrapped by `Lane - Set Loaded In Toolhead` (`G24`) | ✅ |
 | `tool_map_swap.g` | `SET_MAP` | Equivalent permutation. RRF restricts to lanes of the same head | ✅ |
 | `tpost.g` | tail of `TOOL_LOAD` + `restore_pos` | §3.3; missing wipe between poop and kick, `post_load_macro`, z-hop restore, toolchange counter | ◐ `G29` |
 | `tpre.g` | `TOOL_LOAD` + first half of `load_sequence` | §3.3; checks the lane **record** instead of the live load switch; no `park_pre_load`; no per-lane `custom_load_cmd` | ◐ `G26` `G29` |
@@ -326,8 +327,8 @@ Legend for the **Gap** column: ✅ parity or better · ◐ partial · ✗ missin
 |---|---|---|---|
 | `Create System Files` | automatic at start-up | RRF needs a manual run after every config change that renumbers lanes | ◐ |
 | `Lane - Map Tool` | `SET_MAP`, `RESET_AFC_MAPPING` | Klipper can also reset runout lanes in the same call and remembers manual maps (`map:` in config) | ✅ |
-| `Lane - Mark Loaded` | `HUB_LOAD`-less state fix; closest `SET_LANE_LOADED` (toolhead) | RRF marks the lane present only | ◐ `G24` |
-| `Lane - Mark Unloaded` | `AFC_RECOVER_LANE`, `UNSET_LANE_LOADED` | RRF clears lane presence; nothing clears "loaded in toolhead" without `T-1` | ◐ `G24` |
+| `Lane - Mark Loaded` | `HUB_LOAD`-less state fix; closest `SET_LANE_LOADED` (toolhead) | RRF marks the lane present only; the toolhead variant is `Lane - Set Loaded In Toolhead` | ✅ `G24` |
+| `Lane - Mark Unloaded` | `AFC_RECOVER_LANE`, `UNSET_LANE_LOADED` | RRF clears lane presence; "loaded in toolhead" is cleared by `Lane - Clear Toolhead` | ✅ `G24` |
 | `Lane - Measure First` | `CALIBRATE_AFC LANE=` | Klipper: tolerance search, writes the config, "all lanes" in one go | ◐ |
 | `Lane - Measure Main Length` | `CALIBRATE_AFC BOWDEN=` | Klipper writes `afc_bowden_length` **and** `afc_unload_bowden_length` per hub | ✅ |
 | `Lane - Report First/Main Lengths` | `SET_HUB_DIST` / `SET_BOWDEN_LENGTH` print current values | ✅ | ✅ |
@@ -341,7 +342,7 @@ Legend for the **Gap** column: ✅ parity or better · ◐ partial · ✗ missin
 | `Test - DC Motor` | `TEST LANE=` (rewind 100/50/30/10 %), `TEST_ESPOOLER_ASSIST` | ✅ | ✅ |
 | `Test - Hub Switch`, `Test - Turtleneck` | `QUERY_BUFFER`, sensors in the GUI (`enable_sensors_in_gui`) | Klipper shows live states permanently | ◐ `G35` |
 | `Test - LEDs` | – (`TURN_ON/OFF_AFC_LED`) | RRF better for testing | ✅ |
-| *(none)* | `LANE_MOVE`, `BT_LANE_MOVE` | manual lane jog | ✗ `G24` |
+| `Lane - Move` | `LANE_MOVE`, `BT_LANE_MOVE` | manual lane jog (`A`, `D` ±mm, `F1` force while printing) | ✅ `G24` |
 | *(none)* | `AFC_TEST_LANES`, `TEST_LANE` | load/unload stress test | ✗ `G28` |
 | *(none)* | `AFC_STATS`, `AFC_RESET_STATS`, `AFC_CHANGE_BLADE` | statistics | ✗ `G27` |
 | *(none)* | `AFC_QUIET_MODE` | slow lane moves at night | ✗ `G23` |
@@ -368,10 +369,10 @@ Every BoxTurtle-relevant command the add-on registers. "Internal" = prompt helpe
 | `TOOL_LOAD LANE= PURGE_LENGTH=` | load a lane to the toolhead | `T<n>` |
 | `TOOL_UNLOAD LANE=` (also `UNLOAD_FILAMENT`) | unload the toolhead | `T-1` |
 | `LANE_UNLOAD LANE=`, `BT_LANE_EJECT` | eject a lane | `Lane - Unload` |
-| `LANE_MOVE LANE= DISTANCE= FORCE=`, `BT_LANE_MOVE` | jog a lane | ✗ `G24` |
+| `LANE_MOVE LANE= DISTANCE= FORCE=`, `BT_LANE_MOVE` | jog a lane | ✅ `Lane - Move A<lane tool> D<mm> [F1]` (`G24`) |
 | `HUB_LOAD LANE=` | load a lane to the hub/park | `Lane - Park` |
-| `SET_LANE_LOADED LANE=` | declare a lane loaded in the toolhead | ✗ `G24` (`T<n> P0` + `tool_load_no_files.g` by hand) |
-| `UNSET_LANE_LOADED` | clear the toolhead-loaded state | ✗ `G24` |
+| `SET_LANE_LOADED LANE=` | declare a lane loaded in the toolhead | ✅ `Lane - Set Loaded In Toolhead A<lane tool>` (`G24`) |
+| `UNSET_LANE_LOADED` | clear the toolhead-loaded state | ✅ `Lane - Clear Toolhead` (`G24`) |
 | `AFC_RECOVER_LANE LANE=` | reset a lane's state | `Lane - Mark Unloaded` |
 | `PREP`, `BT_PREP` | re-run start-up checks | ✗ (reboot, or `startup_check.g` by hand) |
 | `AFC_CALIBRATION`, `UNIT_CALIBRATION`, `UNIT_LANE_CALIBRATION`, `UNIT_BOW_CALIBRATION`, `ALL_CALIBRATION`, `CALIBRATE_AFC`, `AFC_CALI_FAIL`*, `AFC_HAPPY_P`* | calibration wizard | `Lane - Measure First`, `Lane - Measure Main Length` |
@@ -427,12 +428,12 @@ Snapmaker, Moonraker or TD-1 are left out.
 | `park`, `kick`, `wipe`, `poop` (+ `_cmd`), `form_tip`, `form_tip_cmd` | `Machine_features[0..5]`, `Machine_tip_forming` (no custom macro names) | ◐ `G29` |
 | `park_pre_load`, `park_pre_load_cmd`, `post_load_macro`, `post_unload_macro` | – | ✗ `G29` |
 | `auto_home` [False], `auto_level_macro`, `disable_homing_check` | always `G28` when not homed | ◐ |
-| `long_moves_speed` [100/150], `long_moves_accel` [400/250], `short_moves_speed` [25/50], `short_moves_accel` [400/300], `short_move_dis` [10], `max_move_dis`, `rev_long_moves_speed_factor` | `AFC_load_retract_speed` {35,35,5} per unit, `AFC_steppers` max 60 mm/s, accel 3000 | ◐ `G23` |
+| `long_moves_speed` [100/150], `long_moves_accel` [400/250], `short_moves_speed` [25/50], `short_moves_accel` [400/300], `short_move_dis` [10], `max_move_dis`, `rev_long_moves_speed_factor` | `AFC_load_retract_speed` {35,35,5} per unit, `AFC_long_move_speed` 60 (fast load stage), `AFC_steppers` max 60 mm/s, accel 3000 | ◐ `G23` |
 | `quiet_moves_speed`, `show_quiet_mode` | – | ✗ `G23` |
-| `homing_enabled`, `home_to_hub`, `home_to_tool`, `load_then_home`, `load_undershoot` [20], `tool_homing_distance` [200], `homing_overshoot` [50], `homing_delta` [300] | always endstop-stopped moves, bounded by expected length + 100 | ◐ `G23` |
+| `homing_enabled`, `home_to_hub`, `home_to_tool`, `load_then_home`, `load_undershoot` [20], `tool_homing_distance` [200], `homing_overshoot` [50], `homing_delta` [300] | always endstop-stopped moves, bounded by expected length + 100; `load_then_home` + `load_undershoot` = `AFC_long_move_speed` + `AFC_load_undershoot` [50] | ◐ `G23` |
 | `tool_max_unload_attempts` [4], `tool_max_load_checks` [4], `max_move_tries` [20] | fixed: 5 hub retries, single verified moves | ◐ |
 | `z_hop` [0/5], `resume_speed`, `resume_z_speed`, `xy_resume`, `error_timeout` [36000] | `G1 R2 … Z5`; user pause/resume | ◐ `G38` |
-| `global_print_current` | – | ✗ `G21` |
+| `global_print_current` | `AFC_print_current[u]` (per unit, 0 = off) | ✅ `G21` |
 | `enable_assist`, `enable_assist_weight` [500], `assisted_unload`, `n20_break_delay_time`, `spool_ratio`, `full_weight` | `AFC_features[u][0]`, `AFC_dc_speed`, `AFC_dc_freq`, `AFC_dc_load_assist` | ◐ `G22` |
 | `enable_hub_runout`, `enable_tool_runout`, `enable_runout_in_bypass`, `debounce_delay`, `unload_on_runout`, `pause_when_bypass_active` | – (runout always on, always unloads) | ✗ `G19` `G25` |
 | `load_to_hub` [True] | always parks on insert | ✅ |
@@ -446,7 +447,7 @@ Snapmaker, Moonraker or TD-1 are left out.
 | `unit`, `hub`, `extruder`, `buffer`, `map` | `AFC_unit_CAN_ids`, implicit hub/buffer per unit, `tool_and_motion`, `AFC_tool_map` | ✅ |
 | `prep`, `load` pins | `AFC_prep_switch`, `AFC_load_switch` | ✅ |
 | `step/dir/enable`, `microsteps`, `rotation_distance`, TMC `run_current` | `AFC_steppers` (driver, dir, microsteps, steps/mm, current, jerk, speed, accel) | ✅ |
-| `print_current` | – | ✗ `G21` |
+| `print_current` | per unit only (`AFC_print_current[u]`) | ◐ `G21` |
 | `dist_hub` [60], `park_dist` (unused) | `AFC_lanes[u][l][1]` | ✅ |
 | `led_index`, `led_spool_index`, `led_logo_index`, `led_use_filament_color` | `AFC_neopixel`; filament colour always used for "ready" | ◐ `G14` |
 | `afc_motor_rwd/fwd/enb`, `pwm`, `hardware_pwm`, `fwd/rwd_speed_multiplier`, `spool_inner/outer_diameter`, `empty_spool_weight`, `assist_max_motor_rpm`, `kick_start_time`, `delta_movement`, `timer_delay`, `enable_kick_start` | `AFC_SLP_pins`, `AFC_DC_pins`, one global duty cycle | ◐ `G22` |
@@ -501,10 +502,10 @@ use (all RRF 3.7).
 | G18 | Toolhead sensors: `pin_tool_start` (before gears) and `pin_tool_end` (after gears) for load verification, "toolhead empty" check after unload with retries, and runout/break detection while printing. `Machine_extruder_switches[1]` is declared but never read | `AFC_extruder`, `load_sequence`, `unload_sequence`, `handle_toolhead_runout` | `M950 J` + read `sensors.gpIn` after the toolhead retract; `M591` on the AFC extruder or an `M581` trigger for in-print monitoring; `G1 H1 E` (`M574 E`) as already used for initial unload 1 | High |
 | G19 | Runout on the prep switch (before the lane gears) and hub/toolhead break detection (prep+load present, hub or toolhead lost = break/jam → pause, no lane swap) | `handle_prep_runout`, `handle_hub_runout`, `handle_toolhead_runout` | Prep pins are bound as `M950 J` lane-trigger inputs at boot, so `M591 C<prep pin>` needs the J freed in tpost and re-bound in tfree, **or** keep the J and use an `M581.1` expression trigger on `sensors.gpIn[prepJ].value == 0` while printing (fires during a print, unlike `M581 R2`). See B58 | High |
 | G20 | Buffer parity: latch the multiplier until the opposite switch fires; configurable `multiplier_high/low` (default 1.1/0.9); live-tunable; clog / not-feeding detection when the extruder advances N mm without a buffer state change; buffer LED | `AFC_buffer.AFCBuffer` | Generated trigger files read `global.AFC_buffer_factor[u]`; `daemon.g` or an `M581.1` trigger compares `move.extruders[e].position` with the position stored at the last buffer edge | High |
-| G21 | Lower lane stepper current while synced for printing | `print_current`, `global_print_current` | `M906 E` in `extruder_setup.g B1`/tpost; restore in tfree | Med |
+| G21 | Lower lane stepper current while synced for printing | `print_current`, `global_print_current` | `M906 E` in `extruder_setup.g B1`/tpost; restore in tfree. **Implemented (implemented 2026-10-20, hardware check H21–H23):** `AFC_print_current[u]` (0 = off) applied by `extruder_setup.g B1`, restored by `B2` at the start of tfree and by `B0` | Med |
 | G22 | Espooler assist while printing (spool < `enable_assist_weight`), PWM rewind scaled to speed and spool diameter, brake/coast, motor runtime | `AFC_assist.Espooler` | `daemon.g` tick with an extrusion delta; `M950 P … Q` PWM already supported; needs weight/diameter (G10) | Med |
-| G23 | Load speed profile: fast bowden move then slow homing (`load_then_home`, `load_undershoot`), long/short speeds, quiet mode | `afcUnit.load_then_home`, `SpeedMode` | Split the `G1 H4` in `load_with_*` into `G1 'f([2]−undershoot)` at a long speed + `G1 H4` at a short speed; global `AFC_quiet` caps `F` | Med |
-| G24 | Recovery commands: jog a lane (`LANE_MOVE`), declare a lane loaded in the toolhead (`SET_LANE_LOADED` = `T<n> P0` + `tool_load_no_files.g`), clear the toolhead state (`UNSET_LANE_LOADED`) | `AFC.cmd_LANE_MOVE`, `AFCLane.cmd_SET_LANE_LOADED`, `AFC.cmd_UNSET_LANE_LOADED` | New `macros/Lane - Move`, `Lane - Set Loaded In Toolhead`, `Lane - Clear Toolhead`; reuse `lane_motion_begin/end` | High |
+| G23 | Load speed profile: fast bowden move then slow homing (`load_then_home`, `load_undershoot`), long/short speeds, quiet mode | `afcUnit.load_then_home`, `SpeedMode` | Split the `G1 H4` in `load_with_*` into `G1 'f([2]−undershoot)` at a long speed + `G1 H4` at a short speed; global `AFC_quiet` caps `F`. **Implemented (implemented 2026-10-20, hardware check H21–H23)** without quiet mode: `AFC_long_move_speed[u]` (60 mm/s, 0 = off) and `AFC_load_undershoot[u]` (50 mm) in load_with_turtleneck / load_with_preload; the fast stage is an `H4` on the same switch (not a plain `G1`) so a stored length longer than the path still stops at the switch | Med |
+| G24 | Recovery commands: jog a lane (`LANE_MOVE`), declare a lane loaded in the toolhead (`SET_LANE_LOADED` = `T<n> P0` + `tool_load_no_files.g`), clear the toolhead state (`UNSET_LANE_LOADED`) | `AFC.cmd_LANE_MOVE`, `AFCLane.cmd_SET_LANE_LOADED`, `AFC.cmd_UNSET_LANE_LOADED` | New `macros/Lane - Move`, `Lane - Set Loaded In Toolhead`, `Lane - Clear Toolhead`; reuse `lane_motion_begin/end`. **Implemented (implemented 2026-10-20, hardware check H21–H23)**; the state macros arm/disarm the in-print sensors through the new `tool_sensors.g` (shared with tpost/tfree) | High |
 | G25 | Bypass: print with manually fed filament (hardware bypass sensor or virtual switch) without AFC tool changes | `bypass`, `virtual_bypass`, `pause_when_bypass_active` | A `Machine_bypass` flag that makes tfree/tpre/tpost skip and keeps the AFC extruder ratio 0 | Med |
 | G26 | Lane removal while idle (prep falls → lane empty, spool cleared) and tpre checking the **live** load switch instead of the record | `handle_prep_runout` (not printing), `load_state` | Add an `S0` edge on the lane trigger (`M581 … S0`, one trigger may hold both edges) and handle it in `trigger<N>.g`; read the load switch in tpre (bind as the hub J does) | Med |
 | G27 | Statistics: tool changes (with/without error), average load/unload/change time, lane load counts, cut count + blade-change date + warning threshold, espooler runtime | `AFC_stats`, `AFCExtruderStats` | `Status/stats.g` written by tpost/tfree; `tool_cut_threshold` warning in config_check | Low |
@@ -533,7 +534,7 @@ use (all RRF 3.7).
    switch opens, check whether the lane motor still moves the filament). If confirmed, move runout sensing to the prep
    switch and add hub/toolhead break detection. Re-run hardware test H14.
 2. **B57** – one-line fix in `sys/daemon.g` (`AFC_tool_map` instead of `Tool_to_AFC`); add a check to H15.
-3. **G24** recovery macros, **G21** print current, **G23** two-stage load – small, independent, high value.
+3. ~~**G24** recovery macros, **G21** print current, **G23** two-stage load – small, independent, high value.~~ Done 2026-10-20 (hardware checks H21–H23).
 4. **G20** buffer latch + fault detection, then **G18** toolhead sensors.
 5. **G26** removal detection + live load-switch check in tpre.
 6. **G29** hooks, **G33** cut parity, **G28** stress test, **G38** pause/resume examples.

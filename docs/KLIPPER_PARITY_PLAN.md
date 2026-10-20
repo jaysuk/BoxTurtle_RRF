@@ -17,8 +17,10 @@ Klipper repo (clone it read-only into a scratch folder if you need the source:
 
 | Task | State |
 |---|---|
-| K1-00 (B57) | fixed on branch `refs/heads/claude/b57-daemon-tool-map` (`a7b6211`) – **merge, then set AUDIT B57 Status** |
-| K3-01 (G21), K3-02 part A (G23), K4-01 (G24) | in progress in a separate session on its own branch – merge before starting K3/K4 |
+| K0-01 | done 2026-10-20: both branches merged into `implementation-plan`, AUDIT/analysis status applied |
+| K1-00 (B57) | done (`a7b6211`) |
+| K3-01 (G21), K3-02 part A (G23), K4-01 (G24) | done (`3c637dd`; hardware checks H21–H23). Deviations: the fast load stage is a `G1 H4` (RRF won't start a move whose endstop is already triggered, so an early trigger just ends it); `AFC_load_undershoot` default 50 mm, `AFC_long_move_speed` 60 mm/s; in-print sensor arm/disarm moved into `tool_sensors.g`; quiet mode not done (stays in K3-02 part B) |
+| B60, B61 | open, found while doing K4-01 – fix them before K1-02 (the new monitors are armed through `tool_sensors.g` too) |
 | everything else | open |
 
 ---
