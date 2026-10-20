@@ -44,16 +44,16 @@ config.g must check for collisions** (the example user-vars comments show stale 
 
 | Resource | Bound | Freed | Notes |
 |---|---|---|---|
-| Prep switch → J lane, trigger R2 | AFC_setup.g (boot) | Longboi only: disarmed by `lane_motion_begin.g`, re-armed by `lane_motion_end.g` (tpre, tfree, triggers, unload, Measure*, Unload to Hub) | R2 → trigger only when not printing |
+| Prep switch → J lane, trigger R2 | AFC_setup.g (boot) | Longboi only: disarmed by `lane_motion_begin.g`, re-armed by `lane_motion_end.g` (tpre, tfree, triggers, unload, Measure*, Unload to Hub, Lane - Move) | R2 → trigger only when not printing |
 | Hub switch → J hub | tpre, Measure Main Length, Unload to Hub, boot_check, Test - Hub Switch, startup_check | same macro; afc_error frees it for its tool's unit | must be free before used as `'f` endstop |
 | Hub switch → `'f` endstop | tfree (both methods), Measure First, Unload to Hub, startup_check | same macro / `lane_motion_end.g` | an axis has one endstop object, so any `M574 'f… P"nil"` frees it (B08 was a false alarm) |
 | Load switch → `'f1` endstop | triggers.g, unload.g, Measure First | `lane_motion_end.g` | inverted (`!`) when retracting |
-| Load switch → filament monitor (M591 P1) | tpost (`D` = the tool's last drive) | tfree (`M591 D<same> P0`) | B32 fixed |
-| TN switches → J buffer + trigger R1 (**S1 and S0**, both edges) | tpost | tfree | the generated buffer trigger reads the input and sets 0.95 / 1.05 / 1.0 |
+| Load switch → filament monitor (M591 P1) | `tool_sensors.g B1` from tpost and Lane - Set Loaded In Toolhead (`D` = the tool's last drive) | `tool_sensors.g B0` (`M591 D<same> P0`) from tfree and Lane - Clear Toolhead | B32 fixed |
+| TN switches → J buffer + trigger R1 (**S1 and S0**, both edges) + M581.1 buffer fault trigger | `tool_sensors.g B1` (tpost, Lane - Set Loaded In Toolhead) | `tool_sensors.g B0` (tfree, Lane - Clear Toolhead) | the generated buffer trigger reads the input and sets 0.95 / 1.05 / 1.0 |
 | TN advance → `'f2` endstop | load_with_turtleneck, Measure Main Length | same macro / `lane_motion_end.g` | conflicts with J buffer binding if a tool is still active – tfree frees first |
 | Extruder switch → `'f2` endstop | load_with_preload, Measure Main Length | same / `lane_motion_end.g` | |
 | Extruder switch → J `AFC_unload_input_numbers[0]` + `M574 E<i>` for **every** extruder | AFC.g (boot), when `Machine_features[8]==1` | never (stays bound) | tfree: `G1 H1 E-x` stops when the input goes inactive. Every extruder needs it: a moving extruder without an input endstop gets a stall-detection endstop (EndstopsManager::EnableExtruderEndstops). One switch is shared by all heads |
-| DC pins → P0..2 | dc_motors F/R | dc_motors O | |
+| DC pins → P0..2 | dc_motors F/R (also Lane - Move while retracting) | dc_motors O (afc_error for its tool) | |
 | Servo → S | brush.g / purge.g | brush.g / purge.g | |
 | `'f` axis | axis_setup (created once, remapped every call); unhidden by lane_motion_begin | never deleted; hidden by lane_motion_end (also on every afc_error path) | |
 

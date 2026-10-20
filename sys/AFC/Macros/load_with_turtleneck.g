@@ -21,6 +21,14 @@ if global.AFC_lanes[var.unit_number][var.lane_number][2] > 0
 M574 'f2 P{global.AFC_TN_switches[var.unit_number][0]} S1
 M400
 G4 S1
+; --- Two-stage load (G23): a measured lane moves fast to [2] - undershoot, then homes the rest at the load speed ---
+; The fast stage is an H4 move on the same endstop, so a stored length longer than the real path still stops at the switch;
+; the second H4 then starts on a triggered switch, does not move, and the check below passes.
+var fast_target = global.AFC_lanes[var.unit_number][var.lane_number][2] - global.AFC_load_undershoot[var.unit_number]
+if global.AFC_lanes[var.unit_number][var.lane_number][2] > 0 && global.AFC_long_move_speed[var.unit_number] > 0 && var.fast_target > move.axes[global.AFC_f_axis].machinePosition
+    G90
+    G1 H4 'f{var.fast_target} F{global.AFC_long_move_speed[var.unit_number] * 60}
+    M400
 G1 H4 'f{var.search_distance} F{global.AFC_load_retract_speed[var.unit_number][0] * 60}
 M400
 if !sensors.endstops[global.AFC_f_axis].triggered

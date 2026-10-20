@@ -1,6 +1,8 @@
 ; This file maps (B1) or unmaps (B0) the lane of a tool on the AFC extruder of its printer head
 ; param.A is the tool number
-; param.B is whether to map (1) or unmap (0)
+; param.B is whether to map (1) or unmap (0); 2 = only restore the lane current (tfree, before the toolhead retract)
+; Lane current (G21): B1 drives the lane at global.AFC_print_current[u] while it is synced for printing (when that is > 0);
+; B0 and B2 put the lane current AFC_steppers[u][l][4] back on the AFC extruder.
 ; The AFC extruder of the head (global.AFC_head_extruder[printerTool]) is driven by the lane's stepper. M584 E always takes
 ; the complete extruder list, so every other extruder keeps what it has now (read back from the object model) - this also
 ; leaves the AFC extruder of another IDEX head on its own lane.
@@ -34,6 +36,8 @@ if param.B == 1
             set var.driver[iterations] = global.AFC_steppers[var.unit_number][var.lane_number][0]
             set var.accel[iterations] = global.AFC_steppers[var.unit_number][var.lane_number][7]
             set var.current[iterations] = global.AFC_steppers[var.unit_number][var.lane_number][4]
+            if global.AFC_print_current[var.unit_number] > 0
+                set var.current[iterations] = global.AFC_print_current[var.unit_number]   ; synced for printing: print current (G21)
             set var.jerk[iterations] = global.AFC_steppers[var.unit_number][var.lane_number][5] * 60
             set var.stepping[iterations] = global.AFC_steppers[var.unit_number][var.lane_number][2]
             set var.speed[iterations] = global.AFC_steppers[var.unit_number][var.lane_number][6] * 60
@@ -57,7 +61,17 @@ if param.B == 1
     M83
     M567 P{var.tool_number} E{var.ratios}                                        ; Mix 1:1 - the toolhead extruder(s) and the AFC motor move together
 
-else                                                                             ; UNMAP (soft disable): the AFC motor stays still
+else
+    ; B0 / B2: back to the lane current. M906 E takes the complete list (one value would set every extruder).
+    if global.AFC_print_current[var.unit_number] > 0
+        var currents = vector(#move.extruders, 0)
+        while iterations < #move.extruders
+            set var.currents[iterations] = move.extruders[iterations].current
+        set var.currents[var.afc_ext] = global.AFC_steppers[var.unit_number][var.lane_number][4]
+        M906 E{var.currents}
+    if param.B == 2
+        M99
+    ; UNMAP (soft disable): the AFC motor stays still
     var ratios_off = vector(#tools[var.tool_number].extruders, 1)
     set var.ratios_off[#tools[var.tool_number].extruders - 1] = 0                ; the AFC extruder is the tool's last drive
     M567 P{var.tool_number} E{var.ratios_off}

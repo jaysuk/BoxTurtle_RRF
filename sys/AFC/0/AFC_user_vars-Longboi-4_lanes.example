@@ -102,6 +102,19 @@ set global.AFC_mainboard[var.unit_number] = 1
 
 ;set global.AFC_load_retract_speed[var.unit_number] = [35,35,5]
 
+;** Two-stage load (load methods 0 and 2, measured lanes only): the filament first moves at the long speed to the measured
+;** total length minus the undershoot, then the rest at the load speed until the switch triggers.
+;** The long speed is in mm/s (0 = off, the whole way at the load speed); the lane stepper's max speed caps it.
+;** The undershoot is in mm. Increase it if the switch is ever reached during the fast move.
+
+;set global.AFC_long_move_speed[var.unit_number] = 60
+;set global.AFC_load_undershoot[var.unit_number] = 50
+
+;** Lane motor current in mA while the lane is synced to the toolhead extruder for printing.
+;** 0 = keep the lane current (the "current" values above). The lane current is restored when the tool is unloaded.
+
+;set global.AFC_print_current[var.unit_number] = 0
+
 ;** This is the length to use for the loading and measuring and should be greater than the main bowden length.
 ;** There is no reason to change this default value
 ;** The array size must not be increased

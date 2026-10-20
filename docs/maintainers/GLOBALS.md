@@ -26,6 +26,9 @@ Regenerate the read/write lists with the cross-reference script described in `CL
 |---|---|---|---|
 | `AFC_steppers` | `[u][l] = {driver, dir, microsteps, steps/mm, current mA, jerk mm/s, maxSpeed mm/s, accel mm/s²}` default `{CAN+0.l+0.0001, 0, 16, 682, 1000, 60, 60, 3000}` | driver id is a **float** `CAN.lane` plus `0.0001`. Keep the offset: RRF rounds `10*x` to the nearest driver, but an integer value in an array is read as main-board driver N, and the offset guarantees a float (B55, RRF_NOTES §2). | AFC_setup (M569), axis_setup, calculate_tools, extruder_setup |
 | `AFC_load_retract_speed` | `[u] = {load, unload, extruderLoad}` mm/s, `{35,35,5}` | | many |
+| `AFC_long_move_speed` | `[u]` 60 mm/s | two-stage load (G23): speed of the fast first stage of load_with_turtleneck / load_with_preload, which moves a **measured** lane (`[2]>0`) to `[2] - AFC_load_undershoot` before homing the rest at `AFC_load_retract_speed[0]`. 0 = off (home all the way at the load speed). Capped by the lane stepper max speed `AFC_steppers[6]` | load_with_turtleneck, load_with_preload |
+| `AFC_load_undershoot` | `[u]` 50 mm | how far short of the stored total length `[2]` the fast stage stops (Klipper `load_undershoot`, default 20) | load_with_turtleneck, load_with_preload |
+| `AFC_print_current` | `[u]` 0 mA | lane motor current while the lane is synced to the extruder for printing (G21, Klipper `print_current`). Applied by `extruder_setup.g B1` (tpre load, tool_load_no_files); `B2` (start of tfree) and `B0` put `AFC_steppers[u][l][4]` back. 0 = keep the lane current | extruder_setup |
 | `AFC_max_min_axes` | `[u] = {min, max}` `{-500, 20000}` | `'f` axis M208 limits; `[1]` is only the search distance for a lane that has not been measured | axis_setup, load_with_*, tfree |
 | `AFC_hub_retract_distance` | `[u]` 35 | back-off after hub trigger (defines park) | Measure First, tfree, Unload to Hub, startup_check |
 | `AFC_hub_load_distance` | `[u] = {initial, retryStep}` `{45,5}` | tpre hub probe; `[0]` must be larger than `AFC_hub_retract_distance` (config_check; B46 fixed) | tpre, config_check |
@@ -68,7 +71,7 @@ Regenerate the read/write lists with the cross-reference script described in `CL
 | `AFC_tip_retracted` | 0 | mm the filament was pulled back by tip_form.g; tfree retracts only the rest |
 | `AFC_buffer_fault_triggers` | `[u]` | M581.1 trigger numbers (both buffer switches active), after the last buffer trigger |
 | `AFC_lowspool_trigger`, `AFC_spool_left` | number, -1 | low-spool M581.1 trigger number; mm left on the current lane's spool (kept by sys/daemon.g, -1 = none) |
-| `AFC_loaded_tool` | -1 | tool that was loaded at the last status save, persisted in `Status/status.g`; boot_check.g asks what to do with it. Written by save_status, boot_check |
+| `AFC_loaded_tool` | -1 | tool that was loaded at the last status save, persisted in `Status/status.g`; boot_check.g asks what to do with it. Written by save_status, boot_check, Lane - Set Loaded In Toolhead, Lane - Clear Toolhead |
 | `AFC_boot_check_pending` | false | true from the end of AFC.g until sys/daemon.g has run boot_check.g |
 | `AFC_settings_loaded` | bool (decl AFC.g) | guard so defaults load once per boot |
 | `AFC_debug` | false | read by debug.g; **not user-settable** (Machine_debug is never read, B29) |
@@ -117,7 +120,7 @@ Regenerate the read/write lists with the cross-reference script described in `CL
 | `Machine_log` | true | write `Status/afc.log` | – | afc_log |
 | `Machine_low_spool` | 0 | mm left on a spool that triggers the low-spool warning (0 = off) | – | AFC.g, trigger file |
 | `Machine_tip_forming`, `Machine_filament_diameter` | false, 1.75 | tip forming on (cutter off) / filament diameter for the ramming volume | – | tfree, tip_form |
-| `Machine_tpre_failed` | false | "this tool change failed" handshake. Set by afc_error F1 / tpre / load_with_*; cleared at the start of tfree and by tpost. tpre and tpost skip while it is set; tfree clears it itself when no tool follows | afc_error, tfree, tpre, load_with_*, tpost |
+| `Machine_tpre_failed` | false | "this tool change failed" handshake. Set by afc_error F1 / tpre / load_with_*; cleared at the start of tfree and by tpost (and by the recovery macros Lane - Set Loaded In Toolhead / Clear Toolhead). tpre and tpost skip while it is set; tfree clears it itself when no tool follows | afc_error, tfree, tpre, load_with_*, tpost, Lane - Set Loaded In Toolhead, Lane - Clear Toolhead |
 | `Machine_actual_tools` | `[t] = {extruders[], fans[], heaters[], axes[][], offsets[]}` (decl gather_machine_info) | printer's tools before AFC redefines them; `[3]` = `tools[t].axes` (axes mapped to X, Y), `[4]` = `tools[t].offsets` | calculate_tools, AFC.g, config_check |
 | `Machine_extruder_info` | `[e] = {accel, current, driver, jerk, {interp, microsteps}, speed, steps/mm}` (decl gather_machine_info) | OM snapshot, **jerk/speed are mm/s** (×60 for M566/M203, B06 fixed) | calculate_tools, Create System Files |
 

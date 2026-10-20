@@ -123,22 +123,22 @@ The generated `0:/sys/t*.g` files only forward to `0:/sys/AFC/Macros/t*.g` with 
 
 No macro in the tool-change path calls `abort` (it would cancel the print). A failure calls `afc_error.g S"…" T<tool> Q1 [F1]` and then `M99`:
 the lane's DC motor stops, its hub J is freed, `'f` is released/hidden and the Longboi triggers re-armed (`lane_motion_end.g`), LED red, message, and during a print the print is **paused** (`M226` on the job channel – deferred until the tool-change macros have returned – or `M25` elsewhere).
-`F1` sets `Machine_tpre_failed`; tpre and tpost then skip, so a failed unload never loads the next tool on top of it. Recovery is manual (fix, reselect the tool, resume).
+`F1` sets `Machine_tpre_failed`; tpre and tpost then skip, so a failed unload never loads the next tool on top of it. Recovery is manual (fix, reselect the tool – or, after loading by hand, declare it with `Lane - Set Loaded In Toolhead` / clear it with `Lane - Clear Toolhead`, §6.0 – resume).
 
 ### 4.1 Unload – `Macros/tfree.g A<t> [B<dc>] [C]`
 
 ```
 resolve u,l from Tool_to_AFC; clear Machine_tpre_failed
+extruder_setup.g A<t> B2   (lane current back from AFC_print_current, G21 - only when one is set)
 heat to the lane temp (or 220) if the ACTUAL nozzle temperature is below lane temp-20 (≥180)
 spool tracking (Machine_features[7]): deduct extruded since baseline, spool_write.g
 home if needed
 unless C: cut.g (Machine_features[1]); park.g A0 (Machine_features[3])
-disarm buffer triggers (M581 R-1) + unmap TN pins
+tool_sensors.g A<t> B0    (fault trigger deleted, buffer triggers M581 R-1, TN J inputs freed, M591 P0 on the tool's last drive)
 LED → blue (2), leds.g
 retract out of hotend:
    Machine_features[8]==0: G1 E-(input→cutter or input→nozzle)+5
    Machine_features[8]==1: G1 H1 E-(input→nozzle+20): stops when the extruder input switch (bound at boot, M574 E) goes inactive; verified, else afc_error
-M591 D<tool's last drive> P0  (disable filament monitor)
 extruder_setup.g A<t> B0   (AFC extruder ratio 0)
 lane_motion_begin.g A<t>   ('f → lane driver, unhidden, Longboi triggers off)
 G92 'f{[2]}
@@ -160,9 +160,12 @@ set temp from AFC_extruder_temp[u][l] or 220; M116
 lane_motion_begin.g; G92 'f{[1]}; LED blue
 G1 'f+hub_load_distance[0]; check hub switch; up to 5 retries of +hub_load_distance[1]; afc_error on failure
 load method AFC_features[u][2] (each bounded to [2]+100 mm and verified with sensors.endstops[AFC_f_axis]):
-   0 load_with_turtleneck.g  H4 to TN advance switch, back off tn_retract (H2), extruder_setup B1
+   0 load_with_turtleneck.g  [fast stage] H4 to TN advance switch, back off tn_retract (H2), extruder_setup B1
    1 load_with_length.g      G1 'f{[2]} absolute, extruder_setup B1
-   2 load_with_preload.g     H4 to Machine_extruder_switches[0] (afc_error if "nil"), extruder_setup B1
+   2 load_with_preload.g     [fast stage] H4 to Machine_extruder_switches[0] (afc_error if "nil"), extruder_setup B1
+   fast stage (G23, measured lane, AFC_long_move_speed > 0): G1 H4 'f{[2] - AFC_load_undershoot} at the long speed, then the
+              homing H4 above at the load speed (an early trigger stops the fast stage; the second H4 then does not move)
+   extruder_setup B1 drives the lane at AFC_print_current[u] (G21) when that is > 0
 lane_motion_end.g
 ```
 
@@ -175,8 +178,8 @@ G92 E0; spool tracking baseline snapshot (before the prime, B30)
 prime: input→cutter (cut enabled) or input→nozzle: fast to distance-10, last 10 mm at AFC_load_retract_speed[u][2] (B47)
 poop.g (features[4]); kick.g (features[2])
 LED blue; leds.g
-map TN advance/trail pins to buffer J inputs; M581 R1 S1 + S0 (only while printing) → trigger<buffer>.g sets M567 0.95 / 1.05 / 1.0
-M591 P1 on the tool's AFC extruder with lane LOAD switch as runout sensor
+tool_sensors.g A<t> B1: TN advance/trail pins → buffer J inputs; M581 R1 S1 + S0 (only while printing) → trigger<buffer>.g sets
+   M567 0.95 / 1.05 / 1.0; M581.1 buffer fault trigger; M591 P1 on the tool's AFC extruder with lane LOAD switch as runout sensor
 park.g A1 (features[3]); purge.g A<park||poop> (features[5]); brush.g (features[0])
 report time
 save_status.g  (status.g records AFC_loaded_tool)
@@ -207,6 +210,21 @@ load switch opens while printing → RRF filament event → runs 0:/sys/filament
      else menu: reload this lane (prep switch polled; R2 triggers do not fire while paused) / use another lane / leave paused
    → T<n> (tpre/tpost for the mapped lane) → M24
 ```
+
+### 6.0 Manual recovery (G24, Klipper LANE_MOVE / SET_LANE_LOADED / UNSET_LANE_LOADED)
+
+```
+Lane - Move A<lane tool> D<±mm> [F1]     lane_motion_begin; G92 'f so both ends are inside M208; G1 'f at load (+) / unload (-) speed,
+                                          DC rewind while retracting; lane_motion_end. No state change. Not while printing
+                                          (paused is fine) unless F1
+Lane - Set Loaded In Toolhead A<lane tool> lane must be marked loaded; tool = the AFC_tool_map entry of the lane; another selected tool →
+                                          Lane - Clear Toolhead S1; T<n> P0; tool_load_no_files (axis + extruder_setup B1);
+                                          tool_sensors B1; spool baseline = E position; AFC_loaded_tool = n; LED blue; save_status
+Lane - Clear Toolhead [S1]               spool tracking off + spool_write; tool_sensors B0; extruder_setup B0; T-1 P0;
+                                          AFC_loaded_tool = -1; Machine_tpre_failed = false; LED green/red; save_status
+```
+None of them moves the toolhead or the extruder; both state macros refuse while a print runs and work while it is paused, so a
+failed tool change can be fixed by hand, declared with Set Loaded In Toolhead and resumed.
 
 ### 6.1 Tool → lane map (P3-03)
 
@@ -257,16 +275,19 @@ AFC.g → gather_machine_info, AFC_Units_Setup(→AFC_Unit_Count), Machine_Vars_
         AFC_setup, calculate_tools, Status/status.g, Status/spool_status.g,
         spool_read_all(→0:/spools/<id>.g), leds, config_check
 sys/daemon.g → boot_check(→tool_load_no_files→extruder_setup, T<n> P0 / T-1, Lane - Unload to Hub), spool_write
-sys/tfree.g(gen) → tfree → spool_write, cut, park, leds, extruder_setup, lane_motion_begin(→axis_setup), dc_motors, save_status(→spool_save_status), lane_motion_end
+sys/tfree.g(gen) → tfree → extruder_setup(B2), spool_write, cut, park, tool_sensors(B0), leds, extruder_setup(B0), lane_motion_begin(→axis_setup), dc_motors, save_status(→spool_save_status), lane_motion_end
 sys/tpre.g(gen)  → tpre  → lane_motion_begin(→axis_setup), debug, load_with_turtleneck|load_with_length|load_with_preload (→extruder_setup), lane_motion_end
 every failure in the above → afc_error(→dc_motors, lane_motion_end, leds)
-sys/tpost.g(gen) → tpost → poop(→debug), kick(→debug), leds, park(→debug, brush_safe_deploy), purge, brush(→debug, brush_deploy, brush_retract, brush_safe_retract), save_status
+sys/tpost.g(gen) → tpost → poop(→debug), kick(→debug), leds, tool_sensors(B1), park(→debug, brush_safe_deploy), purge, brush(→debug, brush_deploy, brush_retract, brush_safe_retract), save_status
 sys/trigger<N>.g(gen) → triggers → lane_motion_begin/end, leds, save_status
 filament-error.g (not wired) → tfree, unload(→axis_setup, dc_motors, "Spool - Unassign", leds, save_status), tpre, tpost
 start_print.g → start_after_delay, T<n>      stop.g → T-1
 macros/Lane - Unload → unload               macros/Lane - Mark Unloaded → Spool - Unassign, leds, save_status
 macros/Lane - Measure First / Main Length → lane_motion_begin/end, dc_motors, save_status, afc_error
 macros/Lane - Unload to Hub → lane_motion_begin/end, dc_motors, leds, save_status, afc_error
+macros/Lane - Move → lane_motion_begin/end, dc_motors
+macros/Lane - Set Loaded In Toolhead → Lane - Clear Toolhead, tool_load_no_files(→axis_setup, extruder_setup), tool_sensors, leds, save_status, afc_log
+macros/Lane - Clear Toolhead → spool_write, tool_sensors, extruder_setup, leds, save_status, afc_log
 macros/Spool - Assign → 0:/spools/<id>.g, save_status;  Spool - Unassign → save_status;  Spool - Inventory → 0:/spools/*.g
 macros/Test - DC Motor → dc_motors;  Test - LEDs → leds
 root daemon.g (dead) → startup_check (broken) → T…, Lane - Mark Unloaded, Spool - Unassign

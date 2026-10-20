@@ -1,0 +1,77 @@
+; ==========================================================================================
+; Lane - Move
+; Jogs the filament of one lane by a distance (Klipper LANE_MOVE): positive feeds towards the hub, negative retracts
+; towards the spool (with the DC motor rewinding when it is enabled). Recovery tool: the lane state (loaded, lengths,
+; park position) is not changed. Refused while a print is running (allowed while it is paused) unless F1 is given.
+; param.A tool number of the lane (its native tool; no menus)
+; param.D distance in mm (+ feed, - retract); asked for when missing
+; param.F 1 = move even while a print is running
+; ==========================================================================================
+
+var unit_number = 0
+var lane_number = 0
+var tool_number = 0
+var distance = 0
+var start_pos = 0
+var speed = 0
+
+; --- 1. Lane ---
+if exists(param.A)
+    if param.A < 0 || param.A >= global.AFC_unit_total_available_lanes
+        M291 P{"Lane - Move: " ^ param.A ^ " is not an AFC tool."} R"Lane - Move" S2
+        M99
+    set var.tool_number = param.A
+    set var.unit_number = global.Tool_to_AFC[var.tool_number][0]
+    set var.lane_number = global.Tool_to_AFC[var.tool_number][1]
+else
+    if #global.M291_data[0] != 1
+        M291 P"Select the Unit" K{global.M291_data[0]} S4 J2
+        if result == -1                                                                ; cancelled
+            M99
+        set var.unit_number = input
+    M291 P"Select the lane to move" K{global.M291_data[1][var.unit_number]} S4 J2
+    if result == -1                                                                    ; cancelled
+        M99
+    set var.lane_number = input
+    set var.tool_number = global.AFC_lane_to_tool[var.unit_number][var.lane_number]
+
+; --- 2. Distance ---
+if exists(param.D)
+    set var.distance = param.D
+else
+    M291 P"Distance in mm (positive = feed towards the hub, negative = retract)" R"Lane - Move" S6 J2
+    if result == -1                                                                    ; cancelled
+        M99
+    set var.distance = input
+
+if var.distance == 0
+    M99
+if abs(var.distance) > global.AFC_max_min_axes[var.unit_number][1]
+    M291 P{"Lane - Move: at most " ^ global.AFC_max_min_axes[var.unit_number][1] ^ "mm in one move."} R"Lane - Move" S2
+    M99
+
+; --- 3. Not while printing (Klipper LANE_MOVE refuses too without FORCE) ---
+if job.file.fileName != null && state.status != "paused" && !(exists(param.F) && param.F == 1)
+    M291 P"A print is running. Pause it first (or call the macro with F1)." R"Lane - Move" S2
+    M99
+
+; --- 4. Move ---
+; 'f starts at a position that keeps both ends of the move inside the M208 limits: 0 for a feed, the distance for a retract
+set var.start_pos = max(0, -var.distance)
+set var.speed = global.AFC_load_retract_speed[var.unit_number][0]
+if var.distance < 0
+    set var.speed = global.AFC_load_retract_speed[var.unit_number][1]
+
+M98 P"0:/sys/AFC/Macros/lane_motion_begin.g" A{var.tool_number}                   ; map + unhide 'f, disarm Longboi triggers
+G90
+G92 'f{var.start_pos}
+if var.distance < 0 && global.AFC_features[var.unit_number][0]
+    M98 P"0:/sys/AFC/Macros/dc_motors.g" A"R" B{var.tool_number}                  ; rewind the spool while retracting
+    M400
+G1 'f{var.start_pos + var.distance} F{var.speed * 60}
+M400
+if var.distance < 0 && global.AFC_features[var.unit_number][0]
+    M98 P"0:/sys/AFC/Macros/dc_motors.g" A"O" B{var.tool_number}                  ; DC motor off, its pins freed
+M98 P"0:/sys/AFC/Macros/lane_motion_end.g" A{var.tool_number}                     ; hide 'f, re-arm triggers
+
+M291 P{"Unit " ^ var.unit_number ^ " Lane " ^ var.lane_number ^ " moved " ^ var.distance ^ "mm. The lane state was not changed."} R"Lane - Move" S1 T3

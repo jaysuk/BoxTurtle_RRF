@@ -44,6 +44,9 @@ set var.unit_number = global.AFC_tool_map[var.tool_number][0]                   
 set var.lane_number = global.AFC_tool_map[var.tool_number][1]                                                                 ; Get the local Lane ID (0-3)
 set var.lane_tool = global.AFC_lane_to_tool[var.unit_number][var.lane_number]
 
+; --- Lane current: back from the print current (G21) before anything pulls on the filament ---
+M98 P"0:/sys/AFC/Macros/extruder_setup.g" A{var.tool_number} B2
+
 ; --- Make sure the hotend is hot enough to retract (uses the actual temperature, not the setpoint) ---
 if global.AFC_extruder_temp[var.unit_number][var.lane_number] != 0
     set var.lane_temp = global.AFC_extruder_temp[var.unit_number][var.lane_number]
@@ -111,13 +114,8 @@ if exists(param.B)                                                              
 else
     set var.DC_motor=0                                                                                                       ; Default DC motor to off
 
-; --- Buffer Management (Disarm Sensors) ---
-M581.1 T{global.AFC_buffer_fault_triggers[var.unit_number]} P-1                                                          ; Delete the buffer fault trigger first (its expression reads the inputs we unmap below)
-M581 P{global.AFC_buffer_input_numbers[var.unit_number][0]} R-1 T{global.AFC_buffer_trigger_numbers[var.unit_number][0]} ; Disable 'Advance' buffer trigger for this unit
-M581 P{global.AFC_buffer_input_numbers[var.unit_number][1]} R-1 T{global.AFC_buffer_trigger_numbers[var.unit_number][1]} ; Disable 'Trail' buffer trigger for this unit
-M400                                                                                                                         ; Wait for command execution
-M950 J{global.AFC_buffer_input_numbers[var.unit_number][0]} C"nil"                                                           ; Unmap 'Advance' buffer pin
-M950 J{global.AFC_buffer_input_numbers[var.unit_number][1]} C"nil"                                                           ; Unmap 'Trail' buffer pin
+; --- Disarm Sensors (buffer switches, triggers, buffer fault trigger, runout monitor) ---
+M98 P"0:/sys/AFC/Macros/tool_sensors.g" A{var.tool_number} B0
 
 ; --- LED Status Update ---
 set global.AFC_LED_array[var.unit_number][var.lane_number]=2                                                                 ; Set lane LED to Blue (Busy/Active)
@@ -146,7 +144,6 @@ elif global.Machine_features[8] == 1
         M99
 
 ; --- Hardware Unmapping ---
-M591 D{tools[var.tool_number].extruders[#tools[var.tool_number].extruders - 1]} P0                                           ; Disable the filament monitor on this tool's AFC extruder (the last drive of the tool)
 M98 P"0:/sys/AFC/Macros/extruder_setup.g" A{var.tool_number} B0                                                              ; Unmap extruder drive for this lane
 M98 P"0:/sys/AFC/Macros/lane_motion_begin.g" A{var.lane_tool}                                                              ; Map lane motor to the temporary 'f axis, unhide it
 G92 'f{global.AFC_lanes[var.unit_number][var.lane_number][2]}                                                                ; Set temporary 'F' axis position to known total length

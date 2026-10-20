@@ -31,7 +31,6 @@ var time_minutes = 0                                                            
 var tool_number = param.A                                                                                                                  ; Local variable for the lane number.
 var unit_number = global.AFC_tool_map[var.tool_number][0]                                                                                   ; Get Unit ID from Tool ID
 var lane_number = global.AFC_tool_map[var.tool_number][1]                                                                                   ; Get Local Lane ID (0-3)
-var afc_ext = tools[var.tool_number].extruders[#tools[var.tool_number].extruders - 1]                                                      ; The AFC extruder is the last drive of the tool
 var prime_distance = global.Machine_extruder_measurements[0]                                                                               ; Filament to feed from the extruder input to the nozzle
 var prime_fast = 0                                                                                                                         ; Part of the prime that can run at lane speed
 
@@ -78,21 +77,8 @@ if global.Machine_tpre_failed                                                   
 set global.AFC_LED_array[var.unit_number][var.lane_number]=2                                                                               ; Set LED status to Blue (Busy/Active).
 M98 P"0:/sys/AFC/Macros/leds.g"                                                                                                            ; Update physical LEDs.
 
-; Map Buffer Switches (TN - Tool Notch / Tension)
-M950 J{global.AFC_buffer_input_numbers[var.unit_number][0]} C{global.AFC_TN_switches[var.unit_number][0]}                                  ; Map Advance switch pin.
-M950 J{global.AFC_buffer_input_numbers[var.unit_number][1]} C{global.AFC_TN_switches[var.unit_number][1]}                                  ; Map Trail switch pin.
-
-; Configure Triggers for Buffer Switches
-M581 P{global.AFC_buffer_input_numbers[var.unit_number][0]} R1 T{global.AFC_buffer_trigger_numbers[var.unit_number][0]} S1                 ; Trigger on both edges (R1; S1 rising + S0 falling) for Advance switch.
-M581 P{global.AFC_buffer_input_numbers[var.unit_number][0]} R1 T{global.AFC_buffer_trigger_numbers[var.unit_number][0]} S0
-M581 P{global.AFC_buffer_input_numbers[var.unit_number][1]} R1 T{global.AFC_buffer_trigger_numbers[var.unit_number][1]} S1                 ; Trigger on both edges (R1; S1 rising + S0 falling) for Trail switch.
-M581 P{global.AFC_buffer_input_numbers[var.unit_number][1]} R1 T{global.AFC_buffer_trigger_numbers[var.unit_number][1]} S0
-
-; Buffer fault trigger (3.7 M581.1): both buffer switches active at the same time means a jam or a wiring fault
-M581.1 T{global.AFC_buffer_fault_triggers[var.unit_number]} P{"sensors.gpIn["^global.AFC_buffer_input_numbers[var.unit_number][0]^"].value == 1 && sensors.gpIn["^global.AFC_buffer_input_numbers[var.unit_number][1]^"].value == 1"} R1
-
-; Enable Filament Monitor on this tool's AFC extruder, using the lane's load switch (re-created here because M584 E remaps the driver)
-M591 P1 D{var.afc_ext} C{global.AFC_load_switch[var.unit_number][var.lane_number]} S1
+; Buffer switches + triggers, buffer fault trigger and the runout monitor (M591 on the AFC extruder, lane load switch)
+M98 P"0:/sys/AFC/Macros/tool_sensors.g" A{var.tool_number} B1
 
 M400
 

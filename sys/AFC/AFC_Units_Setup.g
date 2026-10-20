@@ -133,6 +133,12 @@ while iterations < #global.AFC_unit_CAN_ids
 ; --- Speed & Axis Limits ---
 global AFC_load_retract_speed = vector(#global.AFC_unit_CAN_ids, [35, 35, 5])
 global AFC_max_min_axes = vector(#global.AFC_unit_CAN_ids, [-500, 20000])
+; Two-stage load (G23): load_with_turtleneck/preload move a measured lane fast to [2] - undershoot, then home the rest at the
+; load speed. Long speed in mm/s (0 = off: home all the way at the load speed); the lane stepper's max speed (AFC_steppers[6]) caps it.
+global AFC_long_move_speed = vector(#global.AFC_unit_CAN_ids, 60)
+global AFC_load_undershoot = vector(#global.AFC_unit_CAN_ids, 50)
+; Lane motor current in mA while the lane is synced to the extruder for printing (G21); 0 = keep the lane current AFC_steppers[4]
+global AFC_print_current = vector(#global.AFC_unit_CAN_ids, 0)
 
 ; --- Trigger Allocation ---
 ; Assigns sequential trigger numbers to every lane across all units.
