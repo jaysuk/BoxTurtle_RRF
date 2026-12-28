@@ -18,4 +18,5 @@ while var.first_unit <= var.last_unit
         while iterations < global.AFC_unit_total_lanes[var.first_unit]
             M950 J{global.AFC_trigger_input_numbers[var.first_unit][iterations]} C{global.AFC_prep_switch[var.first_unit][iterations]}
             M581 P{global.AFC_trigger_input_numbers[var.first_unit][iterations]} R2 T{global.AFC_trigger_numbers[var.first_unit][iterations]} S1
+            M581 P{global.AFC_trigger_input_numbers[var.first_unit][iterations]} R2 T{global.AFC_trigger_numbers[var.first_unit][iterations]} S0
     set var.first_unit = var.first_unit + 1

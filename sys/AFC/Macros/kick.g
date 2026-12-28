@@ -13,6 +13,11 @@
 ; [8]: Z height after the kick
 
 ; --- Validate the configuration (before any state is changed) ---
+var user_macro = "0:/sys/AFC/user/kick.g"
+if fileexists(var.user_macro)                                   ; K6-02: the user's own macro replaces this one
+    M98 P{var.user_macro}
+    M99
+
 var axis = 0                                                                                                      ; 0 = kick along X, 1 = kick along Y
 var sign = 1                                                                                                      ; +1 = towards the axis maximum, -1 = towards the minimum
 if global.Machine_kick[6] == "left"

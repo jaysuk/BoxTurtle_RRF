@@ -35,6 +35,7 @@ if !global.AFC_lanes[var.unit_number][var.lane_number][0]                       
 
 set var.total_length = global.AFC_lanes[var.unit_number][var.lane_number][2]
 set var.unload_length = var.total_length + 50                                                         ; This is to give an extra length during unloading
+set global.AFC_lane_state[var.unit_number][var.lane_number] = 5                                                                  ; ejecting
 
 M98 P"0:/sys/AFC/Macros/lane_motion_begin.g" A{var.tool_number}                                       ; Map the lane motor to 'f, unhide it, disarm Longboi triggers
 
@@ -57,21 +58,27 @@ while iterations < var.retries + 1 && !var.retry_successful
     G1 'f0 F{global.AFC_load_retract_speed[var.unit_number][1]*60}                                    ; Does one final unload
     M400
     if global.AFC_features[var.unit_number][0]
-        M98 P"0:/sys/AFC/Macros/dc_motors.g" A"O" B{var.tool_number}                                  ; This ensures the DC motor is off regardless of whether it was commanded to be on
+        M98 P"0:/sys/AFC/Macros/dc_motors.g" A"O" B{var.tool_number} C1                                ; This ensures the DC motor is off regardless of whether it was commanded to be on
         M400
     if sensors.endstops[global.AFC_f_axis].triggered                                                  ; The load switch has cleared: the filament is unloaded
         set var.retry_successful = true
 
 if var.retry_successful
     set global.AFC_lanes[var.unit_number][var.lane_number][0] = false                                 ; This marks the lane as having no filament loaded
-    M98 P"0:/macros/Spool - Unassign" A{var.unit_number} B{var.lane_number}                           ; Automatically unassign the spool since the lane is empty
+    set global.AFC_lane_state[var.unit_number][var.lane_number] = 0
     set global.AFC_LED_array[var.unit_number][var.lane_number] = 0                                    ; This sets the neopixel colour for this lane to 0
-    set global.AFC_lanes[var.unit_number][var.lane_number][4][0] = "None"
-    set global.AFC_lane_hex[var.unit_number][var.lane_number] = ""
+    if global.AFC_remember_spool[var.unit_number]
+        if global.spool_active_data[var.unit_number][var.lane_number][0] != -1
+            M98 P"0:/sys/AFC/Macros/spool_write.g" U{var.unit_number} L{var.lane_number}              ; remember_spool (K6-05): keep the assignment and colour, only save the length
+    else
+        M98 P"0:/macros/Spool - Unassign" A{var.unit_number} B{var.lane_number}                       ; Automatically unassign the spool since the lane is empty
+        set global.AFC_lanes[var.unit_number][var.lane_number][4][0] = "None"
+        set global.AFC_lane_hex[var.unit_number][var.lane_number] = ""
     M98 P"0:/sys/AFC/Macros/leds.g"                                                                   ; This runs the LED macro which sets the lane colour to red
     M98 P"0:/sys/AFC/Macros/save_status.g"                                                            ; and records its status to the SD card
     M118 S{"Unit " ^ var.unit_number ^ " Lane "^var.lane_number^" has been successfully unloaded"}
 else
+    set global.AFC_lane_state[var.unit_number][var.lane_number] = 1                                                             ; still loaded
     M118 S{"Unit " ^ var.unit_number ^ " Lane "^var.lane_number^" has not been successfully unloaded. Please recheck your measurements"}
 
 M98 P"0:/sys/AFC/Macros/lane_motion_end.g" A{var.tool_number}                                         ; Frees the load switch, hides the axis, re-arms the triggers

@@ -30,6 +30,10 @@ if !sensors.endstops[global.AFC_f_axis].triggered                               
 
 if sensors.endstops[global.AFC_f_axis].triggered                                                                ; Filament is on the load switch (it was there already, or the search found it)
     set global.AFC_lanes[var.unit_number][var.lane_number][0] = true                                            ; Mark the lane as loaded.
+    set global.AFC_lane_state[var.unit_number][var.lane_number] = 1
+    if global.spool_next_id != -1 && global.spool_active_data[var.unit_number][var.lane_number][0] == -1    ; K6-05: the spool chosen with Spool - Set Next
+        M98 P"0:/macros/Spool - Assign to Lane" A{var.unit_number} B{var.lane_number} C{global.spool_next_id}
+        set global.spool_next_id = -1
     if global.AFC_lanes[var.unit_number][var.lane_number][1] != 0                                               ; A first length is recorded: move to the park position.
         G1 'f{global.AFC_lanes[var.unit_number][var.lane_number][1]} F{global.AFC_load_retract_speed[var.unit_number][0]*60}
     M400
@@ -43,3 +47,6 @@ M400
 ; --- Cleanup ---
 M18 'f                                                                                                          ; Release the lane motor
 M98 P"0:/sys/AFC/Macros/lane_motion_end.g" A{var.tool_number}                                                   ; Free the endstop, hide 'f, re-arm the triggers
+
+; --- User hook (K6-02): 0:/sys/AFC/user/post_prep.g ---
+M98 P"0:/sys/AFC/Macros/user_hook.g" H"post_prep" A{var.tool_number} U{var.unit_number} L{var.lane_number}

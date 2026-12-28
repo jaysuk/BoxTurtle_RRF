@@ -1,5 +1,10 @@
 ; --- Calculation of Brush Boundaries ---
 ; global.AFC_brush[0] = Brush Center X, global.AFC_brush[4] = Brush Width X
+var user_macro = "0:/sys/AFC/user/brush.g"
+if fileexists(var.user_macro)                                   ; K6-02: the user's own macro replaces this one
+    M98 P{var.user_macro}
+    M99
+
 var brush_x_max = global.Machine_brush[0] + (global.Machine_brush[4]/2)       ; Calculate the maximum X coordinate for the brush path.
 var brush_x_min = global.Machine_brush[0] - (global.Machine_brush[4]/2)       ; Calculate the minimum X coordinate for the brush path.
 ; global.AFC_brush[1] = Brush Center Y, global.AFC_brush[5] = Brush Depth Y

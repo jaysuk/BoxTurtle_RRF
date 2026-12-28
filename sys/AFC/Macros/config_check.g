@@ -45,6 +45,11 @@ while iterations < #global.AFC_unit_CAN_ids
         M118 S{"AFC config: unit "^var.u^" uses load method 2 but Machine_extruder_switches[0] is not set"}
         set var.problems = var.problems + 1
 
+    if global.AFC_features[var.u][2] == 2 && global.Machine_features[8] == 1 && global.Machine_extruder_switches[0] != "nil"
+        M118 S{"AFC config: unit "^var.u^" uses load method 2 and initial unload 1, but both need Machine_extruder_switches[0]"}
+        M118 S"AFC config: a pin cannot be an input and the 'f2 endstop at once (RRF gives a pin to one user). Use load method 0 or 1, or initial unload 0"
+        set var.problems = var.problems + 1
+
     ; --- 3. The first hub load move must be longer than the hub retract distance ---
     if global.AFC_hub_load_distance[var.u][0] <= global.AFC_hub_retract_distance[var.u]
         M118 S{"AFC config: unit "^var.u^" AFC_hub_load_distance[0] must be larger than AFC_hub_retract_distance"}
@@ -80,8 +85,30 @@ while iterations < #global.AFC_unit_CAN_ids
     if global.tool_and_motion[var.u][1] != 0
         M118 S{"AFC config: unit "^var.u^" asks for motion system "^global.tool_and_motion[var.u][1]^" - only motion system 0 is supported yet, it is treated as 0"}
         set var.problems = var.problems + 1
-        if boards[0].shortName != "MB6HC" && boards[0].shortName != "MB6XD"
+        if find(boards[0].shortName, "MB6") != 0
             M118 S{"AFC config: and "^boards[0].shortName^" does not support more than one motion system in RRF 3.7"}
+
+; --- 7b. Cutter blade life (K4-04) ---
+if global.Machine_cut_threshold > 0 && global.AFC_stats[7] >= global.Machine_cut_threshold - 1000
+    M118 S{"AFC config: the cutter blade has made "^global.AFC_stats[7]^" cuts (limit "^global.Machine_cut_threshold^") - replace it and run AFC - Change Blade"}
+    set var.problems = var.problems + 1
+
+; --- 8. Trigger and input numbers must fit the main board (RRF MaxTriggers: 32 on MB6HC/MB6XD, 16 on Duet 3 Mini and Duet 2;
+;        MaxGpInPorts: 56 on Duet 3, 20 on Duet 2). The highest numbers are the monitor triggers and the toolhead sensor input ---
+var max_trigger = global.AFC_monitor_triggers[#global.AFC_unit_CAN_ids - 1][2]
+var max_input = global.AFC_bypass_input
+var trigger_limit = 16
+if find(boards[0].shortName, "MB6") == 0
+    set var.trigger_limit = 32
+var input_limit = 56
+if find(boards[0].shortName, "2") == 0
+    set var.input_limit = 20
+if var.max_trigger >= var.trigger_limit
+    M118 S{"AFC config: the highest AFC trigger number is "^var.max_trigger^" but "^boards[0].shortName^" only has triggers 0-"^(var.trigger_limit-1)^" (use fewer units or a bigger board)"}
+    set var.problems = var.problems + 1
+if var.max_input >= var.input_limit
+    M118 S{"AFC config: the highest AFC input number (M950 J) is "^var.max_input^" but "^boards[0].shortName^" only has inputs 0-"^(var.input_limit-1)}
+    set var.problems = var.problems + 1
 
 if var.problems > 0
     M291 P{"AFC found "^var.problems^" configuration problem(s). The details are in the console / event log (lines starting with AFC config)."} R"AFC configuration" S1 T0

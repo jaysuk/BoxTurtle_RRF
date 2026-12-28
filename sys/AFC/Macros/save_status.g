@@ -23,6 +23,7 @@ if !global.AFC_boot_check_pending
     else
         set global.AFC_loaded_tool = -1
 echo >>{var.filename} "set global.AFC_loaded_tool = " ^ global.AFC_loaded_tool
+echo >>{var.filename} "set global.AFC_bypass = " ^ global.AFC_bypass
 ; Tool -> lane map and infinite-spool backups: one line per tool / lane (each stays far below the 255 character line limit)
 while iterations < #global.AFC_tool_map
     echo >>{var.filename} "set global.AFC_tool_map["^iterations^"] = ", global.AFC_tool_map[iterations]
@@ -37,3 +38,4 @@ while iterations < #global.AFC_unit_CAN_ids
         echo >>{var.filename} "set global.AFC_lane_hex["^var.cU^"]["^iterations^"] = """^global.AFC_lane_hex[var.cU][iterations]^""""
 ; Hand off Spool ID persistence to its dedicated macro to prevent array flattening
 M98 P"0:/sys/AFC/Macros/spool_save_status.g"
+M98 P"0:/sys/AFC/Macros/status_summary.g"                                          ; the one-line lane overview for DWC (K8-01)

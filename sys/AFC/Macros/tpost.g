@@ -22,6 +22,12 @@ if global.Machine_tpre_failed
     M118 S"AFC: the tool change failed, so tpost was skipped. Fix the problem, then reselect the tool"
     M99
 
+; --- Bypass mode (K4-02): filament goes straight to the extruder, the AFC does nothing ---
+M98 P"0:/sys/AFC/Macros/bypass_check.g"
+if global.AFC_bypass_active
+    set global.Machine_tpre_failed = false
+    M99
+
 ; --- Variable Initialization ---
 var tpost_time = 0                                                                                                                         ; Variable to capture end time.
 var tpre_time = global.AFC_time                                                                                                            ; Retrieve start time captured in tpre.g.
@@ -37,15 +43,14 @@ var prime_fast = 0                                                              
 ; --- Heater Control ---
 ; If param.B is NOT present, or if it is NOT 1, proceed with heating.
 if !exists(param.B) || param.B != 1
-    if global.AFC_extruder_temp[var.unit_number][var.lane_number] != 0                                                                     ; Check if a specific temp is defined for this lane.
-        M568 P{var.tool_number} S{global.AFC_extruder_temp[var.unit_number][var.lane_number]} R{global.AFC_extruder_temp[var.unit_number][var.lane_number]} ; Set Active (S) and Standby (R) temps.
-    else
-        M568 P{var.tool_number} S220 R220                                                                                                  ; Default to 220C if no specific temp is set.
-    M116 P{var.tool_number}                                                                                                                ; Wait for the heater to reach the set temperature.
+    M98 P"0:/sys/AFC/Macros/lane_temp.g" A{var.tool_number}                                                                                ; lane / slicer temperature, else the material table (K6-01)
+    M568 P{var.tool_number} S{global.AFC_temp_target} R{global.AFC_temp_target}                                                            ; Set Active (S) and Standby (R) temps.
+    M116 P{var.tool_number} S{global.Machine_temp_tolerance}                                                                                                                ; Wait for the heater to reach the set temperature.
 
 ; --- Spool Tracking: start counting at the prime so prime and poop filament are deducted too ---
 M83                                                                                                                                        ; Relative extrusion
 G92 E0                                                                                                                                     ; Reset extruder position BEFORE the baseline snapshot.
+set global.AFC_extruded_mark[var.tool_number] = 0.0                                                                                        ; the forward odometer (daemon.g) restarts at the new E origin
 if global.Machine_features[7] == 1                                                                                                         ; Check if spool tracking is enabled.
     var extIdx = tools[var.tool_number].filamentExtruder
     if var.extIdx != -1
@@ -62,12 +67,25 @@ G1 E{var.prime_distance - var.prime_fast} F{global.AFC_load_retract_speed[var.un
 
 M400                                                                                                                                       ; Wait for priming moves to finish.
 
+; --- Toolhead sensor after the gears (K2-01): still empty after the prime = the filament is not in the extruder; push a few more steps ---
+if global.Machine_extruder_switches[1] != "nil" && sensors.gpIn[global.AFC_toolhead_input_numbers[1]] != null
+    while iterations < global.Machine_tool_load_checks && sensors.gpIn[global.AFC_toolhead_input_numbers[1]].value == 0
+        G1 E10 F{global.AFC_load_retract_speed[var.unit_number][2]*60}
+        M400
+    if sensors.gpIn[global.AFC_toolhead_input_numbers[1]].value == 0
+        M98 P"0:/sys/AFC/Macros/afc_error.g" S{"The filament did not reach the toolhead sensor after the gears (Unit "^var.unit_number^" Lane "^var.lane_number^")"} T{global.AFC_lane_to_tool[var.unit_number][var.lane_number]} Q1 F1
+        M99
+
 ; --- Nozzle Cleaning Routines (Poop & Kick) ---
 if global.Machine_features[4]                                                                                                              ; Check if "Poop" (Purge Bucket) feature is enabled.
     M98 P"0:/sys/AFC/Macros/poop.g"                                                                                                        ; Execute purge macro.
+    if global.Machine_brush_order == 1 && global.Machine_features[0] && !global.Machine_tpre_failed
+        M98 P"0:/sys/AFC/Macros/brush.g"                                                                                                   ; K5-02: Klipper wipes after the poop and after the kick
 
 if global.Machine_features[2] && !global.Machine_tpre_failed                                                                               ; Check if "Kick" feature is enabled.
     M98 P"0:/sys/AFC/Macros/kick.g"                                                                                                        ; Execute kick macro to dislodge waste.
+    if global.Machine_brush_order == 1 && global.Machine_features[0] && !global.Machine_tpre_failed
+        M98 P"0:/sys/AFC/Macros/brush.g"                                                                                                   ; K5-02: Klipper wipes after the poop and after the kick
 
 if global.Machine_tpre_failed                                                                                                              ; poop/kick failed and has already reported it
     set global.Machine_tpre_failed = false
@@ -78,6 +96,7 @@ set global.AFC_LED_array[var.unit_number][var.lane_number]=2                    
 M98 P"0:/sys/AFC/Macros/leds.g"                                                                                                            ; Update physical LEDs.
 
 ; Buffer switches + triggers, buffer fault trigger and the runout monitor (M591 on the AFC extruder, lane load switch)
+set global.AFC_lane_state[var.unit_number][var.lane_number] = 2                                                                                       ; tooled: the runout monitors armed below react from here on
 M98 P"0:/sys/AFC/Macros/tool_sensors.g" A{var.tool_number} B1
 
 M400
@@ -92,7 +111,7 @@ if global.Machine_features[5] && !global.Machine_tpre_failed                    
         set var.safe_place = 1
     M98 P"0:/sys/AFC/Macros/purge.g" A{var.safe_place} B{var.tool_number}
 
-if global.Machine_features[0] && !global.Machine_tpre_failed                                                                               ; Check if "Brush" feature is enabled.
+if global.Machine_features[0] && !global.Machine_tpre_failed && global.Machine_brush_order == 0                                                                               ; Check if "Brush" feature is enabled.
     M98 P"0:/sys/AFC/Macros/brush.g"
 
 M400
@@ -101,6 +120,11 @@ if global.Machine_tpre_failed                                                   
     set global.Machine_tpre_failed = false
     M99
 
+set global.AFC_buffer_fault_armed[var.unit_number] = true                                                                                  ; the clog / not-feeding watch may run now (K2-02)
+
+; --- User hook (K6-02): 0:/sys/AFC/user/post_load.g ---
+M98 P"0:/sys/AFC/Macros/user_hook.g" H"post_load" A{var.tool_number} U{var.unit_number} L{var.lane_number}
+
 ; --- Time Calculation and Reporting ---
 set var.tpost_time=state.upTime                                                                                                            ; Capture end time.
 set var.time=var.tpost_time-var.tpre_time                                                                                                  ; Calculate duration since tpre start.
@@ -108,6 +132,15 @@ set var.time_minutes=floor(var.time/60)                                         
 set var.time_seconds=var.time-(var.time_minutes*60)                                                                                        ; Calculate seconds.
 
 M118 S{"The tool load time was "^var.time^" seconds ("^var.time_minutes^" minutes and "^var.time_seconds^" seconds)"}
+set global.AFC_toolchanges_done = global.AFC_toolchanges_done + 1                                                                          ; progress (K6-06)
+if global.AFC_toolchanges_total > 0
+    M118 S{"Tool change " ^ global.AFC_toolchanges_done ^ " of " ^ global.AFC_toolchanges_total}
+set global.AFC_stats[0] = global.AFC_stats[0] + 1                                                                                           ; statistics (K4-04)
+set global.AFC_stats[1] = global.AFC_stats[1] + 1
+set global.AFC_stats[2] = global.AFC_stats[2] + var.time
+set global.AFC_stats[3] = global.AFC_stats[3] + 1
+set global.AFC_lane_loads[var.unit_number][var.lane_number] = global.AFC_lane_loads[var.unit_number][var.lane_number] + 1
+M98 P"0:/sys/AFC/Macros/stats_save.g"
 M98 P"0:/sys/AFC/Macros/afc_log.g" S{"T"^var.tool_number^" loaded in "^var.time^"s (Unit "^var.unit_number^" Lane "^var.lane_number^")"}
 
 M98 P"0:/sys/AFC/Macros/save_status.g"

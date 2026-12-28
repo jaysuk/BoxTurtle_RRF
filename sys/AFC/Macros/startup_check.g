@@ -45,6 +45,7 @@ while iterations < #global.AFC_unit_CAN_ids
         if global.AFC_lanes[var.u][var.l][0] && !var.present
             set global.AFC_lanes[var.u][var.l][0] = false
             set global.AFC_LED_array[var.u][var.l] = 0
+            set global.AFC_lane_state[var.u][var.l] = 0
             set var.problems = var.problems + 1
             if #var.report < 180
                 set var.report = var.report ^ "U" ^ var.u ^ "L" ^ var.l ^ ": no filament at the load switch, marked empty. "

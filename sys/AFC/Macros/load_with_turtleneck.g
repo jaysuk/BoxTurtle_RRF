@@ -31,6 +31,14 @@ if global.AFC_lanes[var.unit_number][var.lane_number][2] > 0 && global.AFC_long_
     M400
 G1 H4 'f{var.search_distance} F{global.AFC_load_retract_speed[var.unit_number][0] * 60}
 M400
+if !sensors.endstops[global.AFC_f_axis].triggered && global.AFC_lanes[var.unit_number][var.lane_number][2] > 0
+    ; Stopped short of a measured lane's switch (Klipper load_then_home retry): back off 100 mm and home once more over 200 mm
+    M118 S{"AFC: Unit "^var.unit_number^" Lane "^var.lane_number^" stopped short of the switch, backing up and retrying"}
+    G90
+    G1 H2 'f{var.search_distance - 100} F{global.AFC_load_retract_speed[var.unit_number][1] * 60}
+    M400
+    G1 H4 'f{var.search_distance + 100} F{global.AFC_load_retract_speed[var.unit_number][0] * 60}
+    M400
 if !sensors.endstops[global.AFC_f_axis].triggered
     M98 P"0:/sys/AFC/Macros/afc_error.g" S{"The TN advance switch was not reached by Unit "^var.unit_number^" Lane "^var.lane_number^" within "^var.search_distance^"mm"} T{var.lane_tool} Q1
     set global.Machine_tpre_failed = true

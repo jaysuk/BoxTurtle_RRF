@@ -1,9 +1,14 @@
+var user_macro = "0:/sys/AFC/user/poop.g"
+if fileexists(var.user_macro)                                   ; K6-02: the user's own macro replaces this one
+    M98 P{var.user_macro}
+    M99
+
 var max_iteration_length = 40                                                                           ; Defines the maximum length of filament (mm) extruded per loop pass.
 var iteration_z_raise = 6                                                                               ; Maximum initial Z-raise distance (mm) within a blob cycle.
 var iteration_z_change = 0.6                                                                            ; Z-height change (mm) applied per step to create the tapered effect.
 var max_iterations_per_blob = 3                                                                         ; Number of passes (steps) that constitute one "blob" or layer cycle before resetting the Z start height.
 var pressure_release_time = 1000                                                                        ; Dwell time (ms) for pressure release (not used in final code).
-var purge_z = 0                                                                                         ; Initial Z height variable (not explicitly calculated from globals, but used as base).
+var purge_z = global.Machine_purge_z                                                                                         ; Initial Z height variable (not explicitly calculated from globals, but used as base).
 var purge_amount_left = 0                                                                               ; Tracks how much total purge material is remaining.
 var purge_len = 0                                                                                       ; Total calculated length of filament to purge.
 var backup_feedrate = 0                                                                                 ; Stores the original M220 speed factor for restoration.
@@ -54,6 +59,8 @@ if global.Machine_features[1]
 M98 P"0:/sys/AFC/Macros/debug.g" A"AFC_Poop: Move To Purge Location"                                    ; Log move to purge location.
 
 ; --- Move to Start Location ---
+if global.Machine_purge_restore
+    G60 S4                                                                                              ; K5-02: remember where the head is (restore point 4; 1 = pause, 2 = tool change, 3 = cut)
 G1 X{global.Machine_purge_location[0]} Y{global.Machine_purge_location[1]} F{var.travel_speed_xy}       ; Move XY to the configured purge coordinates (mm/min speed).
 
 if global.Machine_z_purge_move                                                                          ; Check if Z movement is enabled for purging.
@@ -105,7 +112,7 @@ while iterations < var.max_iterations                                           
 
     if var.max_iterations_reached || var.purge_length_reached                                           ; If cycle ends or total length is met.
         M83                                                                                             ; Re-assert relative extrusion mode (redundant if M83 is still active).
-        G4 S{global.Machine_part_cooling_fan[2]}                                                        ; Dwell/Wait for pressure to release (index 2 is likely the time in seconds).
+        G4 S{global.Machine_part_cooling_fan[2] + global.Machine_purge_cool_time}                        ; Dwell/Wait for pressure to release and the blob to cool (K5-02: + Machine_purge_cool_time).
 
 G90                                                                                                     ; Switch back to Absolute Positioning mode.
 
@@ -121,3 +128,6 @@ if global.Machine_part_cooling_fan[0]                                           
     M106 S{var.backup_fan_speed}                                                                        ; Restore original part cooling fan speed.
 
 M220 S{var.backup_feedrate}                                                                             ; Restore original M220 speed factor.
+if global.Machine_purge_restore
+    G1 R4 X0 Y0 F{var.travel_speed_xy}                                                                  ; K5-02: back over the starting position, then down
+    G1 R4 Z0 F{var.travel_speed_z}

@@ -35,6 +35,7 @@ if var.tool != -1 && var.tool < #global.AFC_tool_map
         set var.choice = input
     if var.choice == 2                                              ; cancelled or "leave it"
         set global.AFC_loaded_tool = -1
+        set global.AFC_lane_state[var.unit_number][var.lane_number] = 7                   ; filament may still be in the toolhead: needs attention
         set global.AFC_LED_array[var.unit_number][var.lane_number] = 4   ; yellow = needs attention
         M98 P"0:/sys/AFC/Macros/leds.g"
         M98 P"0:/sys/AFC/Macros/save_status.g"
@@ -43,6 +44,7 @@ if var.tool != -1 && var.tool < #global.AFC_tool_map
     T{var.tool} P0
     M98 P"0:/sys/AFC/Macros/tool_load_no_files.g" A{var.tool}
     M400
+    M98 P"0:/sys/AFC/Macros/tool_rearm.g" A{var.tool}               ; in-print sensors + spool tracking, as tpost would have armed them (B60)
     if var.choice == 1                                              ; unload it now: a normal T-1 (tfree heats, cuts, retracts)
         T-1
     M98 P"0:/sys/AFC/Macros/save_status.g"

@@ -10,6 +10,7 @@ if !exists(param.S)
     M99
 
 set global.AFC_error_count = global.AFC_error_count + 1
+set global.AFC_stats[1] = 0                                                      ; statistics: changes since the last error (K4-04)
 
 var unit_number = -1
 var lane_number = -1
@@ -20,8 +21,13 @@ if exists(param.T) && param.T >= 0 && param.T < #global.Tool_to_AFC
 if var.unit_number >= 0
     if global.AFC_features[var.unit_number][0]
         M98 P"0:/sys/AFC/Macros/dc_motors.g" A"O" B{param.T}
+    M581.1 T{global.AFC_monitor_triggers[var.unit_number][1]} P-1                    ; the break monitors read the hub input freed below: delete them first (K1-02)
+    M581.1 T{global.AFC_monitor_triggers[var.unit_number][2]} P-1
+    if global.AFC_break_armed >= 0 && global.AFC_tool_map[global.AFC_break_armed][0] == var.unit_number
+        set global.AFC_break_armed = -1
     M950 J{global.AFC_hub_input_numbers[var.unit_number]} C"nil"
     set global.AFC_LED_array[var.unit_number][var.lane_number] = 0
+    set global.AFC_lane_state[var.unit_number][var.lane_number] = 7                                  ; error (K0-04): suppresses the runout monitors until the lane is recovered
 
 if exists(param.F) && param.F == 1
     set global.Machine_tpre_failed = true
