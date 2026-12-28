@@ -1,0 +1,20 @@
+; ==========================================================================================
+; AFC - Toolhead Distances (Klipper UPDATE_TOOLHEAD_SENSORS / SAVE_EXTRUDER_VALUES, K4-06)
+; Changes Machine_extruder_measurements while the printer runs: the length from the extruder input to the nozzle [0], from the input
+; to the cutter [1] and from the cutter to the nozzle [2], all in mm. Asks for each value (Cancel keeps it), then offers to save them.
+; ==========================================================================================
+
+var values = global.Machine_extruder_measurements
+var names = ["extruder input to nozzle", "extruder input to cutter", "cutter to nozzle"]
+var i = 0
+
+while var.i < 3
+    M291 P{"Length " ^ var.names[var.i] ^ " in mm (now " ^ var.values[var.i] ^ ")"} R"AFC - Toolhead Distances" S6 J2
+    if result != -1 && input > 0
+        set var.values[var.i] = input
+    set var.i = var.i + 1
+
+set global.Machine_extruder_measurements = var.values
+M291 P"Save the distances so they survive a reboot?" R"AFC - Toolhead Distances" K{"Save", "Keep until reboot"} S4 J2
+if result != -1 && input == 0
+    M98 P"0:/sys/AFC/Macros/overrides_save.g"

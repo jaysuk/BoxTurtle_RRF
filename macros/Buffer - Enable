@@ -1,0 +1,22 @@
+; ==========================================================================================
+; Buffer - Enable (Klipper ENABLE_BUFFER)
+; Switches the TurtleNeck correction of a unit on again for the tool that is loaded (after Buffer - Disable). The mix takes
+; the factor of the switch that is hit now, or of the remembered state with the latch.
+; param.A unit (optional; asked when there is more than one unit)
+; ==========================================================================================
+
+var unit_number = 0
+
+if exists(param.A)
+    set var.unit_number = param.A
+elif #global.M291_data[0] != 1
+    M291 P"Select the Unit" K{global.M291_data[0]} S4 J2
+    if result == -1
+        M99
+    set var.unit_number = input
+if var.unit_number < 0 || var.unit_number >= #global.AFC_unit_CAN_ids
+    M99
+
+set global.AFC_buffer_enabled[var.unit_number] = true
+M98 P"0:/sys/AFC/Macros/buffer_apply.g" U{var.unit_number}
+M118 S{"AFC: buffer of Unit " ^ var.unit_number ^ " enabled"}

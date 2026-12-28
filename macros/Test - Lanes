@@ -1,0 +1,111 @@
+; ==========================================================================================
+; Test - Lanes (Klipper AFC_TEST_LANES / TEST_LANE_ITERATIONS / TEST_LANE)
+; Load / unload stress test: for every chosen lane it selects the tool that draws from the lane (T<n>), extrudes 10 mm and
+; unloads it again (T-1), 1-5 times. With "All loaded lanes" the order is shuffled every round. It stops at the first change of
+; AFC_error_count (any failed step) and says which lane and round. Refused while a print is running or a tool is loaded.
+; The nozzle is heated by the normal tool change (lane temperature / material table) and switched off at the end.
+; ==========================================================================================
+
+var scope = 0
+var rounds = 1
+var sel_unit = 0
+var sel_lane = 0
+var targets = []
+var u = 0
+var l = 0
+var t = 0
+var found = -1
+var round = 0
+var pos = 0
+var swap_with = 0
+var swap_tool = 0
+var failed = false
+var failed_tool = -1
+var errors = global.AFC_error_count
+
+if job.file.fileName != null
+    M291 P"A print is running." R"Test - Lanes" S2
+    M99
+if move.motionSystems[0].currentTool != -1 || global.AFC_loaded_tool != -1
+    M291 P"A tool is loaded. Unload it first (T-1)." R"Test - Lanes" S2
+    M99
+
+; --- What to test ---
+M291 P"Which lanes?" R"Test - Lanes" K{"One lane", "All loaded lanes"} S4 J2
+if result == -1
+    M99
+set var.scope = input
+if var.scope == 0
+    if #global.M291_data[0] != 1
+        M291 P"Select the Unit" K{global.M291_data[0]} S4 J2
+        if result == -1
+            M99
+        set var.sel_unit = input
+    M291 P"Select the lane" K{global.M291_data[1][var.sel_unit]} S4 J2
+    if result == -1
+        M99
+    set var.sel_lane = input
+
+M291 P"Rounds (1-5)" R"Test - Lanes" S5 J2
+if result == -1
+    M99
+set var.rounds = min(max(input, 1), 5)
+
+; --- Collect the RRF tool that draws from each chosen, loaded lane ---
+while var.u < #global.AFC_unit_CAN_ids
+    set var.l = 0
+    while var.l < global.AFC_unit_total_lanes[var.u]
+        if global.AFC_lanes[var.u][var.l][0] && (var.scope == 1 || (var.u == var.sel_unit && var.l == var.sel_lane))
+            set var.found = -1
+            set var.t = 0
+            while var.t < #global.AFC_tool_map
+                if global.AFC_tool_map[var.t][0] == var.u && global.AFC_tool_map[var.t][1] == var.l
+                    set var.found = var.t
+                set var.t = var.t + 1
+            if var.found >= 0
+                set var.targets = var.targets ^ [var.found]
+        set var.l = var.l + 1
+    set var.u = var.u + 1
+if #var.targets == 0
+    M291 P"No loaded lane to test." R"Test - Lanes" S2
+    M99
+
+; --- Rounds ---
+while var.round < var.rounds && !var.failed
+    if var.scope == 1 && #var.targets > 1
+        ; Fisher-Yates shuffle of the order
+        set var.pos = #var.targets - 1
+        while var.pos > 0
+            set var.swap_with = random(var.pos + 1)
+            set var.swap_tool = var.targets[var.pos]
+            set var.targets[var.pos] = var.targets[var.swap_with]
+            set var.targets[var.swap_with] = var.swap_tool
+            set var.pos = var.pos - 1
+    set var.pos = 0
+    while var.pos < #var.targets && !var.failed
+        set var.t = var.targets[var.pos]
+        M118 S{"Test - Lanes: round " ^ (var.round + 1) ^ " of " ^ var.rounds ^ ", tool " ^ var.t ^ " (Unit " ^ global.AFC_tool_map[var.t][0] ^ " Lane " ^ global.AFC_tool_map[var.t][1] ^ ")"}
+        T{var.t}
+        if global.AFC_error_count != var.errors
+            set var.failed = true
+        else
+            M83
+            G1 E10 F300
+            M400
+            T-1
+            if global.AFC_error_count != var.errors
+                set var.failed = true
+        if var.failed
+            set var.failed_tool = var.t
+        set var.pos = var.pos + 1
+    set var.round = var.round + 1
+
+; --- Heaters off and the report ---
+set var.pos = 0
+while var.pos < #var.targets
+    M568 P{var.targets[var.pos]} A0
+    set var.pos = var.pos + 1
+if var.failed
+    M291 P{"Test stopped: tool " ^ var.failed_tool ^ " (Unit " ^ global.AFC_tool_map[var.failed_tool][0] ^ " Lane " ^ global.AFC_tool_map[var.failed_tool][1] ^ ") failed in round " ^ var.round ^ ". See the console / AFC log."} R"Test - Lanes" S2
+else
+    M291 P{"Test passed: " ^ var.rounds ^ " round(s) over " ^ #var.targets ^ " lane(s)."} R"Test - Lanes" S2

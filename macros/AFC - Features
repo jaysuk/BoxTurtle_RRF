@@ -1,0 +1,39 @@
+; ==========================================================================================
+; AFC - Features (Klipper AFC_TOGGLE_MACRO, K4-06)
+; Switches the toolhead features on and off while the printer runs: brush, cut, kick, park, poop, purge (Machine_features[0..5]) and tip
+; forming (Machine_tip_forming). Pick one to toggle it; "Done" ends. The changes can then be saved. A feature that needs a position
+; (brush, cut, kick, park, poop) is refused while that position is still -1.
+; ==========================================================================================
+
+var names = ["brush", "cut", "kick", "park", "poop", "purge", "tip forming"]
+var xs = [global.Machine_brush[0], global.Machine_cut_location[0], global.Machine_kick[0], global.Machine_park[0], global.Machine_purge_location[0]]
+var choice = 0
+var msg = ""
+var on = false
+var changed = false
+
+while true
+    set var.msg = "Toggle a feature. Now: brush " ^ global.Machine_features[0] ^ ", cut " ^ global.Machine_features[1] ^ ", kick " ^ global.Machine_features[2]
+    set var.msg = var.msg ^ ", park " ^ global.Machine_features[3] ^ ", poop " ^ global.Machine_features[4] ^ ", purge " ^ global.Machine_features[5]
+    set var.msg = var.msg ^ ", tip forming " ^ global.Machine_tip_forming
+    M291 P{var.msg} R"AFC - Features" K{"brush", "cut", "kick", "park", "poop", "purge", "tip forming", "Done"} S4 J2
+    if result == -1
+        break
+    set var.choice = input
+    if var.choice == 7
+        break
+    if var.choice == 6
+        set global.Machine_tip_forming = !global.Machine_tip_forming
+        set var.changed = true
+    else
+        set var.on = !global.Machine_features[var.choice]
+        if var.on && var.choice < 5 && var.xs[var.choice] == -1
+            M291 P{"The " ^ var.names[var.choice] ^ " position is still -1. Set it first."} R"AFC - Features" S2
+        else
+            set global.Machine_features[var.choice] = var.on
+            set var.changed = true
+
+if var.changed
+    M291 P"Save the features so they survive a reboot?" R"AFC - Features" K{"Save", "Keep until reboot"} S4 J2
+    if result != -1 && input == 0
+        M98 P"0:/sys/AFC/Macros/overrides_save.g"

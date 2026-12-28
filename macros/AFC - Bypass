@@ -1,0 +1,30 @@
+; ==========================================================================================
+; AFC - Bypass (Klipper virtual bypass / get_bypass_state)
+; Bypass mode: filament is fed to the extruder by hand (or from a spool holder next to the printer) and the AFC does nothing: tool
+; changes load and unload no lane, the lane motors stay off (mix ratio 0) and no runout or buffer monitor is armed. Switching it on
+; is refused while a tool is loaded. With Machine_bypass_switch set the sensor decides on its own as well (filament present = bypass).
+; Machine_bypass_pause = true: a print that starts a tool change while bypass is active is paused with a message instead.
+;   B1 = on, B0 = off, without parameters a menu. The setting is saved with the status.
+; ==========================================================================================
+
+var choice = 0
+
+if exists(param.B)
+    set var.choice = 1 - param.B                                                 ; B1 -> 0 (on), B0 -> 1 (off)
+else
+    M291 P{"Bypass mode is " ^ (global.AFC_bypass ? "on" : "off")} R"AFC - Bypass" K{"Turn on", "Turn off"} S4 J2
+    if result == -1
+        M99
+    set var.choice = input
+
+if var.choice == 0
+    if move.motionSystems[0].currentTool != -1 || global.AFC_loaded_tool != -1
+        M291 P"A tool is loaded. Unload it first (T-1), then turn bypass on." R"AFC - Bypass" S2
+        M99
+    set global.AFC_bypass = true
+else
+    set global.AFC_bypass = false
+
+M98 P"0:/sys/AFC/Macros/save_status.g"
+M98 P"0:/sys/AFC/Macros/afc_log.g" S{"Bypass mode " ^ (global.AFC_bypass ? "on" : "off")}
+M118 S{"AFC: bypass mode " ^ (global.AFC_bypass ? "on - tool changes do not touch the lanes" : "off")}

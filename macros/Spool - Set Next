@@ -1,0 +1,23 @@
+; ==========================================================================================
+; Spool - Set Next (Klipper SET_NEXT_SPOOL_ID, K6-05)
+; The next filament inserted into an empty lane gets this spool assigned automatically (scanner workflow: choose the spool, then
+; insert the filament). The id is used once and then cleared. Enter -1 to clear it without inserting anything.
+;   C spool id (without parameters: asks)
+; ==========================================================================================
+
+var spool_id = -1
+
+if exists(param.C)
+    set var.spool_id = param.C
+else
+    M291 P{"Spool id for the next inserted filament (now " ^ global.spool_next_id ^ ", -1 = none)"} R"Spool - Set Next" S5 J2
+    if result == -1
+        M99
+    set var.spool_id = input
+
+if var.spool_id != -1 && !fileexists("0:/spools/" ^ var.spool_id ^ ".g")
+    M291 P{"Spool " ^ var.spool_id ^ " does not exist. Create it with Spool - Create first."} R"Spool - Set Next" S2
+    M99
+
+set global.spool_next_id = var.spool_id
+M118 S{"AFC: next inserted filament gets spool " ^ var.spool_id}

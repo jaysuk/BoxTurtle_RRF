@@ -1,0 +1,19 @@
+; ==========================================================================================
+; AFC - Reset Stats (Klipper AFC_RESET_STATS)
+; Sets every statistic back to zero (tool changes, load / unload times, cuts and the blade counter, lane loads, DC motor time).
+; ==========================================================================================
+
+var u = 0
+
+M291 P"Reset ALL AFC statistics to zero?" R"AFC - Reset Stats" S3 J2
+if result == -1
+    M99
+
+set global.AFC_stats = [0, 0, 0, 0, 0, 0, 0, 0, (state.time != null ? state.time : "unknown")]
+while var.u < #global.AFC_unit_CAN_ids
+    set global.AFC_lane_loads[var.u] = vector(global.AFC_unit_total_lanes[var.u], 0)
+    set global.AFC_dc_runtime[var.u] = vector(global.AFC_unit_total_lanes[var.u], 0.0)
+    set var.u = var.u + 1
+M98 P"0:/sys/AFC/Macros/stats_save.g"
+M98 P"0:/sys/AFC/Macros/afc_log.g" S"Statistics reset"
+M291 P"Statistics reset." R"AFC - Reset Stats" S1 T3

@@ -40,6 +40,7 @@ M291 P{"Calibrating Unit "^var.unit_number^": Lane " ^ var.lane_number ^ "..."} 
 
 ; Maps the lane motor to 'f, unhides it and (Longboi) disarms the lane triggers
 M98 P"0:/sys/AFC/Macros/lane_motion_begin.g" A{var.tool_number}
+set global.AFC_lane_state[var.unit_number][var.lane_number] = 6                                          ; calibrating
 
 ; ==========================================================================================
 ; Step 1: Find Start Position (Home to Load Switch)
@@ -114,6 +115,8 @@ M98 P"0:/sys/AFC/Macros/save_status.g"
 
 ; Free the endstop, hide 'f and re-arm the Longboi triggers
 M98 P"0:/sys/AFC/Macros/lane_motion_end.g" A{var.tool_number}
+if global.AFC_lane_state[var.unit_number][var.lane_number] == 6                    ; not left in error by afc_error
+    set global.AFC_lane_state[var.unit_number][var.lane_number] = 1
 
 ; Final Report
 M291 P{"Calibration Complete. Unit "^var.unit_number^": Lane " ^ var.lane_number ^ " Length: " ^ global.AFC_lanes[var.unit_number][var.lane_number][1] ^ "mm"} R"Success" S1

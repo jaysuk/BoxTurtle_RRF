@@ -8,7 +8,7 @@ var unit_number = 0
 var test_mode = 0 ; 0 = selected lane cycles the status colours, 1 = all lanes cycle, 2 = one lane after the other, 3 = every lane in every colour
 var lane_number = 0
 var phase = 0
-var num_phases = 7 ; status codes 0-6: red, green, blue, white, yellow, magenta, cyan
+var num_phases = 11 ; status codes 0-10 (AFC_led_colours): red, green, blue, white, yellow, magenta, cyan, loading, unloading, tool idle, not ready
 var l = 0
 var saved = global.AFC_LED_array[0]                                     ; copy of the unit's LED state (replaced below)
 

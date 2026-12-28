@@ -46,7 +46,7 @@ if var.hex != ""
     if global.AFC_rgb[0] < 0
         M291 P"That is not a #RRGGBB colour (for example #FF8000). Nothing was changed." R"Lane - Set Filament" S2
         M99
-M291 P"Print temperature in C (0 = default 220)" R"Lane - Set Filament" S5 J2
+M291 P"Print temperature in C (0 = from the material table)" R"Lane - Set Filament" S5 J2
 if result == -1
     M99
 set var.temp = input

@@ -56,8 +56,10 @@ set global.AFC_loaded_tool = -1
 ; --- LED: ready when the lane still holds filament, else empty ---
 if global.AFC_lanes[var.unit_number][var.lane_number][0]
     set global.AFC_LED_array[var.unit_number][var.lane_number] = 1
+    set global.AFC_lane_state[var.unit_number][var.lane_number] = 1
 else
     set global.AFC_LED_array[var.unit_number][var.lane_number] = 0
+    set global.AFC_lane_state[var.unit_number][var.lane_number] = 0
 M98 P"0:/sys/AFC/Macros/leds.g"
 M98 P"0:/sys/AFC/Macros/save_status.g"
 M98 P"0:/sys/AFC/Macros/afc_log.g" S{"Toolhead cleared by hand (T" ^ var.tool_number ^ ", Unit " ^ var.unit_number ^ " Lane " ^ var.lane_number ^ ")"}

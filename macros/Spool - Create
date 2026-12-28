@@ -68,10 +68,13 @@ if result == -1                                                                ;
 set var.initial_length = input
 
 ; 7. Enter Density
-M291 P"Enter the material density in g/cm3 (PLA: 1.24):" R"Create Spool" S5 J2
+M98 P"0:/sys/AFC/Macros/material_lookup.g" A{var.type} B1
+M291 P{"Enter the material density in g/cm3 (0 = use the table value " ^ global.AFC_material_value ^ " for " ^ var.type ^ "):"} R"Create Spool" S6 J2
 if result == -1                                                                ; cancelled
     M99
 var density = input
+if var.density <= 0
+    set var.density = global.AFC_material_value
 
 ; A double quote inside a text field would break the spool file and the status file
 if find(var.type, """") != -1 || find(var.color, """") != -1 || find(var.manuf, """") != -1 || find(var.hex_color, """") != -1

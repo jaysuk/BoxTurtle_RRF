@@ -35,6 +35,7 @@ if !global.AFC_lanes[var.unit_number][var.lane_number][0]
     
     ; Update Global Variable
     set global.AFC_lanes[var.unit_number][var.lane_number][0] = true
+    set global.AFC_lane_state[var.unit_number][var.lane_number] = 1
     
     ; Update LEDs (Set to Green/Ready)
     set global.AFC_LED_array[var.unit_number][var.lane_number] = 1

@@ -1,0 +1,19 @@
+; ==========================================================================================
+; AFC - LEDs On/Off (Klipper TURN_ON_AFC_LED / TURN_OFF_AFC_LED, K4-07)
+; Switches every AFC LED (lane strips and the toolhead LED) dark or back to the current states. The states keep being tracked while
+; the LEDs are off, so turning them on shows what is true now.
+;   B1 = on, B0 = off, without parameters a menu.
+; ==========================================================================================
+
+var choice = 0
+
+if exists(param.B)
+    set var.choice = 1 - param.B
+else
+    M291 P{"The LEDs are " ^ (global.AFC_led_enabled ? "on" : "off")} R"AFC - LEDs On/Off" K{"Turn on", "Turn off"} S4 J2
+    if result == -1
+        M99
+    set var.choice = input
+
+set global.AFC_led_enabled = (var.choice == 0)
+M98 P"0:/sys/AFC/Macros/leds.g"

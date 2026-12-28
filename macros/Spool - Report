@@ -30,7 +30,8 @@ while iterations < global.AFC_unit_total_lanes[var.unit_number]
         ; Format the remaining length into meters (e.g. 150.5m)
         var remaining_m = floor(var.remaining_mm / 100) / 10
         
-        set var.lane_info = var.report_list[iterations] ^ ": Spool " ^ var.spool_id ^ " - " ^ var.type ^ " " ^ var.color ^ " (" ^ var.remaining_m ^ "m remaining)"
+        M98 P"0:/sys/AFC/Macros/spool_weight.g" U{var.unit_number} L{iterations}
+        set var.lane_info = var.report_list[iterations] ^ ": Spool " ^ var.spool_id ^ " - " ^ var.type ^ " " ^ var.color ^ " (" ^ var.remaining_m ^ "m, " ^ floor(global.AFC_spool_weight) ^ "g remaining)"
 
     ; Store it in the list
     set var.report_list[iterations] = var.lane_info

@@ -1,0 +1,47 @@
+; ==========================================================================================
+; AFC - Prep (Klipper PREP / BT_PREP)
+; Runs the start-up checks again without a reboot, after filament was moved by hand or a lane was changed:
+;   1. with no tool loaded: boot_check.g (is filament sitting in a hub? asks what to do)
+;   2. startup_check.g (every lane's load switch against its record, a probe of the loaded lanes), regardless of Machine_features[6]
+;   3. every lane whose prep switch sees filament but is not marked loaded is fed and parked (Lane - Park)
+;   4. LEDs are repainted and a summary is shown.
+; The lane of the loaded tool is never touched. Refused while a print is running or paused.
+; ==========================================================================================
+
+var unit_number = 0
+var lane_number = 0
+var parked = 0
+var errors = global.AFC_error_count
+var current_tool = move.motionSystems[0].currentTool
+
+if job.file.fileName != null
+    M291 P"A print is running or paused. AFC - Prep only runs when idle." R"AFC - Prep" S2
+    M99
+
+M291 P"Checking the lanes..." R"AFC - Prep" S0 T3
+
+; --- 1. Filament left in a hub (only when no tool is loaded) ---
+if global.AFC_loaded_tool == -1 && var.current_tool == -1
+    M98 P"0:/sys/AFC/Macros/boot_check.g"
+
+; --- 2. Lane records against the switches ---
+M98 P"0:/sys/AFC/Macros/startup_check.g"
+
+; --- 3. Re-park lanes that have filament at the prep switch but are not marked loaded ---
+while iterations < #global.AFC_unit_CAN_ids
+    set var.unit_number = iterations
+    while iterations < global.AFC_unit_total_lanes[var.unit_number]
+        set var.lane_number = iterations
+        if sensors.gpIn[global.AFC_trigger_input_numbers[var.unit_number][var.lane_number]] != null
+            if sensors.gpIn[global.AFC_trigger_input_numbers[var.unit_number][var.lane_number]].value == 1 && !global.AFC_lanes[var.unit_number][var.lane_number][0]
+                M98 P"0:/macros/Lane - Park" A{global.AFC_lane_to_tool[var.unit_number][var.lane_number]}
+                if global.AFC_lanes[var.unit_number][var.lane_number][0]
+                    set var.parked = var.parked + 1
+
+; --- 4. Repaint and report ---
+M98 P"0:/sys/AFC/Macros/leds.g"
+M98 P"0:/sys/AFC/Macros/afc_log.g" S{"AFC - Prep ran: " ^ var.parked ^ " lane(s) parked"}
+if global.AFC_error_count != var.errors
+    M291 P{"AFC - Prep finished with " ^ (global.AFC_error_count - var.errors) ^ " error(s), see the console."} R"AFC - Prep" S2
+else
+    M291 P{"AFC - Prep done. " ^ var.parked ^ " lane(s) fed to their park position."} R"AFC - Prep" S1 T5

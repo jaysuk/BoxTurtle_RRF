@@ -1,0 +1,82 @@
+; ==========================================================================================
+; Buffer - Settings (Klipper SET_BUFFER_MULTIPLIER / SET_ROTATION_FACTOR / AFC_SET_ERROR_SENSITIVITY)
+; Changes the TurtleNeck buffer behaviour of one unit while the printer runs: the lane motor's mix factors (low = advance switch,
+; high = trailing switch), the latch, and the clog / not-feeding sensitivity. The values apply to the next switch event.
+; Without parameters it asks (menu). With parameters nothing is asked:
+;   A unit, L low factor, H high factor (low < 1 < high), S sensitivity 0-10 (0 = off), C latch 1/0
+; The menu offers to save the values (Status/overrides.g, K4-06); with parameters the change lasts until the next reboot.
+; ==========================================================================================
+
+var unit_number = 0
+var low = 0
+var high = 0
+var sens = 0
+var latch = false
+var choice = 0
+var scripted = exists(param.L) || exists(param.H) || exists(param.S) || exists(param.C)
+var msg_time = 3
+
+if exists(param.A)
+    set var.unit_number = param.A
+elif #global.M291_data[0] != 1
+    M291 P"Select the Unit" K{global.M291_data[0]} S4 J2
+    if result == -1
+        M99
+    set var.unit_number = input
+if var.unit_number < 0 || var.unit_number >= #global.AFC_unit_CAN_ids
+    M291 P"No such unit." R"Buffer - Settings" S2
+    M99
+
+set var.low = global.AFC_buffer_factors[var.unit_number][0]
+set var.high = global.AFC_buffer_factors[var.unit_number][1]
+set var.sens = global.AFC_buffer_error_sensitivity[var.unit_number]
+set var.latch = global.AFC_buffer_latch[var.unit_number]
+
+if var.scripted
+    if exists(param.L)
+        set var.low = param.L
+    if exists(param.H)
+        set var.high = param.H
+    if exists(param.S)
+        set var.sens = param.S
+    if exists(param.C)
+        set var.latch = param.C == 1
+else
+    ; --- Menu: one setting at a time, "Done" applies ---
+    while true
+        M291 P{"Unit " ^ var.unit_number ^ ": low " ^ var.low ^ ", high " ^ var.high ^ ", latch " ^ var.latch ^ ", sensitivity " ^ var.sens} R"Buffer - Settings" K{"Low factor", "High factor", "Latch on/off", "Sensitivity", "Apply"} S4 J2
+        if result == -1
+            M99
+        set var.choice = input
+        if var.choice == 0
+            M291 P{"Low factor (advance switch, between 0 and 1, now " ^ var.low ^ ")"} R"Buffer - Settings" S6 J2
+            if result != -1
+                set var.low = input
+        elif var.choice == 1
+            M291 P{"High factor (trailing switch, above 1, now " ^ var.high ^ ")"} R"Buffer - Settings" S6 J2
+            if result != -1
+                set var.high = input
+        elif var.choice == 2
+            set var.latch = !var.latch
+        elif var.choice == 3
+            M291 P{"Sensitivity 0 (off) - 10 (most sensitive), now " ^ var.sens} R"Buffer - Settings" S6 J2
+            if result != -1
+                set var.sens = input
+        else
+            break
+
+; --- Validate and apply ---
+if var.low <= 0 || var.low >= 1 || var.high <= 1
+    M291 P"Not applied: the low factor must be between 0 and 1 and the high factor above 1." R"Buffer - Settings" S2
+    M99
+if var.sens < 0 || var.sens > 10
+    M291 P"Not applied: the sensitivity must be between 0 and 10." R"Buffer - Settings" S2
+    M99
+set global.AFC_buffer_factors[var.unit_number] = [var.low, var.high]
+set global.AFC_buffer_error_sensitivity[var.unit_number] = var.sens
+set global.AFC_buffer_latch[var.unit_number] = var.latch
+M98 P"0:/sys/AFC/Macros/afc_log.g" S{"Buffer settings Unit " ^ var.unit_number ^ ": low " ^ var.low ^ ", high " ^ var.high ^ ", latch " ^ var.latch ^ ", sensitivity " ^ var.sens}
+if !var.scripted
+    M291 P"Buffer settings applied. Save them so they survive a reboot?" R"Buffer - Settings" K{"Save", "Keep until reboot"} S4 J2
+    if result != -1 && input == 0
+        M98 P"0:/sys/AFC/Macros/overrides_save.g"

@@ -1,0 +1,50 @@
+; ==========================================================================================
+; Spool - Set Weight (Klipper SET_WEIGHT, K6-05)
+; Sets how much filament is left on the spool of a lane, in grams (put the spool on a scale). The remaining length is derived
+; (grams / density / filament cross section; KD4: the 12-field spool record keeps its lengths) and the spool file is updated.
+;   A unit, B lane, C grams (without parameters: menus)
+; ==========================================================================================
+
+var unit_number = 0
+var lane_number = 0
+var grams = 0
+var density = 1.24
+var mm = 0
+
+if exists(param.A) && exists(param.B)
+    set var.unit_number = param.A
+    set var.lane_number = param.B
+else
+    if #global.M291_data[0] != 1
+        M291 P"Select the Unit" K{global.M291_data[0]} S4 J2
+        if result == -1
+            M99
+        set var.unit_number = input
+    M291 P"Select the lane" K{global.M291_data[1][var.unit_number]} S4 J2
+    if result == -1
+        M99
+    set var.lane_number = input
+
+if global.spool_active_data[var.unit_number][var.lane_number][0] == -1
+    M291 P"That lane has no spool assigned. Use Spool - Assign to Lane first." R"Spool - Set Weight" S2
+    M99
+
+M98 P"0:/sys/AFC/Macros/spool_weight.g" U{var.unit_number} L{var.lane_number}
+if exists(param.C)
+    set var.grams = param.C
+else
+    M291 P{"Filament left on the spool in grams (now about " ^ floor(global.AFC_spool_weight) ^ " g)"} R"Spool - Set Weight" S6 J2
+    if result == -1
+        M99
+    set var.grams = input
+if var.grams < 0
+    M291 P"The weight cannot be negative." R"Spool - Set Weight" S2
+    M99
+
+if global.spool_active_data[var.unit_number][var.lane_number][11] > 0
+    set var.density = global.spool_active_data[var.unit_number][var.lane_number][11]
+set var.mm = var.grams * 1000 / (var.density * pi * square(global.Machine_filament_diameter / 2))
+set global.spool_active_data[var.unit_number][var.lane_number][5] = var.mm
+M98 P"0:/sys/AFC/Macros/spool_write.g" U{var.unit_number} L{var.lane_number}
+M98 P"0:/sys/AFC/Macros/afc_log.g" S{"Spool weight of Unit " ^ var.unit_number ^ " Lane " ^ var.lane_number ^ " set to " ^ var.grams ^ " g (" ^ floor(var.mm) ^ " mm)"}
+M291 P{"Set to " ^ var.grams ^ " g, about " ^ floor(var.mm / 1000) ^ " m of filament."} R"Spool - Set Weight" S1 T4

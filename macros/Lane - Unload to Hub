@@ -87,7 +87,7 @@ M400
 
 ; --- 7. Turn off DC Motor and clean up ---
 if global.AFC_features[var.unit_number][0]
-    M98 P"0:/sys/AFC/Macros/dc_motors.g" A"O" B{var.tool_number}
+    M98 P"0:/sys/AFC/Macros/dc_motors.g" A"O" B{var.tool_number} C1
     M400
 M98 P"0:/sys/AFC/Macros/lane_motion_end.g" A{var.tool_number}      ; Release the hub endstop, hide 'f, re-arm the Longboi triggers
 

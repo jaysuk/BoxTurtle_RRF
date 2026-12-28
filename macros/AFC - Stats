@@ -1,0 +1,29 @@
+; ==========================================================================================
+; AFC - Stats (Klipper AFC_STATS)
+; Shows the AFC statistics: tool changes (and since the last error), average load / unload time, cuts and cuts since the blade was
+; changed, the loads per lane and the DC motor run time per lane. The full list is also written to the console.
+; ==========================================================================================
+
+var u = 0
+var l = 0
+var avg_load = 0
+var avg_unload = 0
+var line = ""
+
+if global.AFC_stats[3] > 0
+    set var.avg_load = global.AFC_stats[2] / global.AFC_stats[3]
+if global.AFC_stats[5] > 0
+    set var.avg_unload = global.AFC_stats[4] / global.AFC_stats[5]
+
+set var.line = "AFC stats: " ^ global.AFC_stats[0] ^ " tool changes (" ^ global.AFC_stats[1] ^ " since the last error), "
+set var.line = var.line ^ global.AFC_stats[3] ^ " loads (average " ^ floor(var.avg_load) ^ " s), " ^ global.AFC_stats[5] ^ " unloads (average " ^ floor(var.avg_unload) ^ " s)"
+M118 S{var.line}
+M118 S{"AFC stats: " ^ global.AFC_stats[6] ^ " cuts, " ^ global.AFC_stats[7] ^ " since the blade was changed (" ^ global.AFC_stats[8] ^ "), warning at " ^ global.Machine_cut_threshold}
+while var.u < #global.AFC_unit_CAN_ids
+    set var.line = "Unit " ^ var.u ^ " loads per lane " ^ global.AFC_lane_loads[var.u] ^ ", DC motor seconds " ^ global.AFC_dc_runtime[var.u]
+    M118 S{var.line}
+    set var.u = var.u + 1
+
+set var.line = "Tool changes: " ^ global.AFC_stats[0] ^ " (" ^ global.AFC_stats[1] ^ " since the last error). Average load " ^ floor(var.avg_load) ^ " s, unload " ^ floor(var.avg_unload) ^ " s."
+set var.line = var.line ^ " Cuts: " ^ global.AFC_stats[6] ^ ", " ^ global.AFC_stats[7] ^ " on this blade. Details in the console."
+M291 P{var.line} R"AFC - Stats" S2

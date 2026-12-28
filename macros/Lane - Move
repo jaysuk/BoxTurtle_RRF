@@ -62,6 +62,8 @@ set var.speed = global.AFC_load_retract_speed[var.unit_number][0]
 if var.distance < 0
     set var.speed = global.AFC_load_retract_speed[var.unit_number][1]
 
+var prev_state = global.AFC_lane_state[var.unit_number][var.lane_number]
+set global.AFC_lane_state[var.unit_number][var.lane_number] = 5                         ; moving: pulling the filament past the prep switch is not a removal (K3-04)
 M98 P"0:/sys/AFC/Macros/lane_motion_begin.g" A{var.tool_number}                   ; map + unhide 'f, disarm Longboi triggers
 G90
 G92 'f{var.start_pos}
@@ -72,6 +74,8 @@ G1 'f{var.start_pos + var.distance} F{var.speed * 60}
 M400
 if var.distance < 0 && global.AFC_features[var.unit_number][0]
     M98 P"0:/sys/AFC/Macros/dc_motors.g" A"O" B{var.tool_number}                  ; DC motor off, its pins freed
+if global.AFC_lane_state[var.unit_number][var.lane_number] == 5                       ; not left in error by afc_error
+    set global.AFC_lane_state[var.unit_number][var.lane_number] = var.prev_state
 M98 P"0:/sys/AFC/Macros/lane_motion_end.g" A{var.tool_number}                     ; hide 'f, re-arm triggers
 
 M291 P{"Unit " ^ var.unit_number ^ " Lane " ^ var.lane_number ^ " moved " ^ var.distance ^ "mm. The lane state was not changed."} R"Lane - Move" S1 T3

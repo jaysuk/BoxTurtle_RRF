@@ -79,6 +79,7 @@ if var.manual
 else
     M291 P{"Preparing Unit "^var.unit_number^": Lane " ^ var.lane_number ^ "..."} R"System Busy" S0 T{var.msg_time}
     M98 P"0:/sys/AFC/Macros/lane_motion_begin.g" A{var.tool_number}            ; Map the lane motor to 'f, unhide it, disarm Longboi triggers
+    set global.AFC_lane_state[var.unit_number][var.lane_number] = 6                                      ; calibrating
 
     ; --- Case A: TN Switch (load methods 0 and 1) ---
     if global.AFC_features[var.unit_number][2] == 0 || global.AFC_features[var.unit_number][2] == 1
@@ -153,6 +154,8 @@ if !var.manual
 
     ; Free the endstop, hide 'f and re-arm the Longboi triggers
     M98 P"0:/sys/AFC/Macros/lane_motion_end.g" A{var.tool_number}
+    if global.AFC_lane_state[var.unit_number][var.lane_number] == 6                ; not left in error by afc_error
+        set global.AFC_lane_state[var.unit_number][var.lane_number] = 1
 
 ; Final Report
 M291 P{"Calibration Complete. Added Length (Hub->Sensor): " ^ var.additional_length ^ "mm"} R"Success" S1

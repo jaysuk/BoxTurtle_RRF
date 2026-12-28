@@ -1,0 +1,45 @@
+; ==========================================================================================
+; AFC - Tip Forming Settings (Klipper SET_TIP_FORMING / GET_TIP_FORMING, K4-06)
+; Asks for the tip forming numbers one after the other (Cancel keeps the value) and offers to save them. Test the result with
+; Test - Tip Forming. Values: ramming volume mm^3, toolchange temperature (0 = unchanged), the two unloading speeds mm/s, the
+; cooling tube position / length / first speed / fast speed / number of moves, and the skinny dip on or off.
+; ==========================================================================================
+
+var ram = global.Machine_tip_ramming_volume
+var temp = global.Machine_tip_toolchange_temp
+var unl = global.Machine_tip_unloading_speed
+var cool = global.Machine_tip_cooling
+var dip = global.Machine_tip_use_skinnydip
+var i = 0
+var cool_names = ["cooling tube position mm", "cooling tube length mm", "initial cooling speed mm/s", "final cooling speed mm/s", "number of cooling moves"]
+
+M291 P{"Ramming volume in mm^3, 0 = none (now " ^ var.ram ^ ")"} R"AFC - Tip Forming Settings" S6 J2
+if result != -1 && input >= 0
+    set var.ram = input
+M291 P{"Temperature during the cooling moves, 0 = unchanged (now " ^ var.temp ^ ")"} R"AFC - Tip Forming Settings" S6 J2
+if result != -1 && input >= 0
+    set var.temp = input
+M291 P{"Unloading speed start in mm/s (now " ^ var.unl[0] ^ ")"} R"AFC - Tip Forming Settings" S6 J2
+if result != -1 && input > 0
+    set var.unl[0] = input
+M291 P{"Unloading speed in the cooling tube in mm/s (now " ^ var.unl[1] ^ ")"} R"AFC - Tip Forming Settings" S6 J2
+if result != -1 && input > 0
+    set var.unl[1] = input
+while var.i < 5
+    M291 P{"Tip " ^ var.cool_names[var.i] ^ " (now " ^ var.cool[var.i] ^ ")"} R"AFC - Tip Forming Settings" S6 J2
+    if result != -1 && input > 0
+        set var.cool[var.i] = input
+    set var.i = var.i + 1
+M291 P{"Skinny dip is " ^ (var.dip ? "on" : "off")} R"AFC - Tip Forming Settings" K{"Leave", "Toggle"} S4 J2
+if result != -1 && input == 1
+    set var.dip = !var.dip
+
+set global.Machine_tip_ramming_volume = var.ram
+set global.Machine_tip_toolchange_temp = var.temp
+set global.Machine_tip_unloading_speed = var.unl
+set global.Machine_tip_cooling = var.cool
+set global.Machine_tip_use_skinnydip = var.dip
+
+M291 P"Save the tip forming settings so they survive a reboot?" R"AFC - Tip Forming Settings" K{"Save", "Keep until reboot"} S4 J2
+if result != -1 && input == 0
+    M98 P"0:/sys/AFC/Macros/overrides_save.g"

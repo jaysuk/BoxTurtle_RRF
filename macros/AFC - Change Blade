@@ -1,0 +1,14 @@
+; ==========================================================================================
+; AFC - Change Blade (Klipper AFC_CHANGE_BLADE)
+; Run it after replacing the cutter blade: the cuts-on-this-blade counter restarts and the date is recorded. The total cut count is kept.
+; ==========================================================================================
+
+M291 P"Reset the blade counter? Do this after fitting a new blade." R"AFC - Change Blade" S3 J2
+if result == -1
+    M99
+
+set global.AFC_stats[7] = 0
+set global.AFC_stats[8] = (state.time != null ? state.time : "unknown")
+M98 P"0:/sys/AFC/Macros/stats_save.g"
+M98 P"0:/sys/AFC/Macros/afc_log.g" S"Blade changed, cut counter reset"
+M291 P"Blade counter reset." R"AFC - Change Blade" S1 T3

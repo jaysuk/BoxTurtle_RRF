@@ -1,0 +1,30 @@
+; ==========================================================================================
+; Test - Tip Forming (Klipper TEST_AFC_TIP_FORMING + GET_TIP_FORMING)
+; Runs the tip forming of tip_form.g on the tool that is loaded, without a tool change, so the settings can be tuned: run it,
+; pull the filament out by hand and look at the tip. Shows the settings first. Needs a loaded, hot tool; refused while a print
+; is running. The filament ends up retracted by AFC_tip_retracted mm - push it back in (or run Lane - Clear Toolhead /
+; T-1 afterwards) before printing.
+; ==========================================================================================
+
+var tool_number = move.motionSystems[0].currentTool
+
+if job.file.fileName != null
+    M291 P"A print is running." R"Test - Tip Forming" S2
+    M99
+if var.tool_number < 0 || var.tool_number >= #global.AFC_tool_map
+    M291 P"Load a tool first (T<n>)." R"Test - Tip Forming" S2
+    M99
+if heat.heaters[tools[var.tool_number].heaters[0]].current < heat.coldExtrudeTemperature
+    M291 P"The hotend is too cold to extrude. Heat it to the print temperature first." R"Test - Tip Forming" S2
+    M99
+
+M118 S"Tip forming settings:"
+M118 S{"ramming_volume " ^ global.Machine_tip_ramming_volume ^ ", toolchange_temp " ^ global.Machine_tip_toolchange_temp ^ ", unloading_speed " ^ global.Machine_tip_unloading_speed}
+M118 S{"cooling (position, length, first speed, fast speed, moves) " ^ global.Machine_tip_cooling}
+M118 S{"skinnydip " ^ global.Machine_tip_use_skinnydip ^ " " ^ global.Machine_tip_skinnydip}
+M291 P"Form a tip now? The filament is pulled back out of the melt zone." R"Test - Tip Forming" S3 J2
+if result == -1
+    M99
+
+M98 P"0:/sys/AFC/Macros/tip_form.g" A{var.tool_number}
+M291 P{"Tip formed. The filament was retracted " ^ global.AFC_tip_retracted ^ " mm. Pull it out to inspect the tip, then push it back in."} R"Test - Tip Forming" S1

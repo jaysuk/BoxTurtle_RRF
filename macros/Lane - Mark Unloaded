@@ -35,6 +35,7 @@ if global.AFC_lanes[var.unit_number][var.lane_number][0]
     
     ; Update Global Variable
     set global.AFC_lanes[var.unit_number][var.lane_number][0] = false
+    set global.AFC_lane_state[var.unit_number][var.lane_number] = 0
     
     ; Automatically Unassign any Spool linked to this lane
     M98 P"0:/macros/Spool - Unassign" A{var.unit_number} B{var.lane_number}
