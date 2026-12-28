@@ -77,6 +77,7 @@ global Machine_filament_soak = ["ABS","ASA"] ; was filamentSoak
 ; lightly touches the depressor pin
 ; The first value is the x coordinate and the second value is the y coordinate
 ; AFC_Marco_Vars.cfg line 32
+; K5-01: an optional third value is the Z of the pin (Klipper pin_loc_z); with only two values Z is not moved for the approach.
 global Machine_cut_location = [-1,-1] ; was AFC_cut_location
 
 ; Direction to make the cut move (left, right, front, back).
@@ -142,8 +143,21 @@ global Machine_cut_pushback = [15,20] ; Distance (mm) and time to dwell between 
 ; specified margin. Usually setting these to the size of the toolhead
 ; (plus a small margin) should be good enough 
 ; AFC_Marco_Vars.cfg line 93
-global Machine_cut_safe_margin = [30,30] ; X and Y, approx toolhead width +5mm, height +5mm
+; K5-01: now used (Klipper safe_margin_xy). The default is [0,0] = off, so nothing changes until you set it (it used to be [30,30] but was never read).
+; With a margin the head goes to a clear point that far inward from the pin first when it starts between the pin and the bed edge, and
+; leaves through the same point after the cut.
+global Machine_cut_safe_margin = [0,0] ; X and Y, approx toolhead width +5mm, height +5mm
 ; was AFC_cut_safe_margin
+
+; Order of the exit move through the clear point (Klipper safe_move_first): "x" = X then Y, "y" = Y then X, "xy" = both together.
+global Machine_cut_safe_move_first = "x"
+
+; Servo that extends the cutter pin only during the cut (Klipper tool_servo_*): [enable, servo number (M950 S), pin name, angle in (retracted),
+; angle out (extended), dwell in ms]. The servo pin is created for the cut and freed afterwards, so the number must not be used elsewhere.
+global Machine_cut_servo = [false, 11, "nil", 0, 90, 200]
+
+; Acceleration (mm/s^2) used for the cut moves (Klipper cut_accel). 0 = leave the acceleration alone.
+global Machine_cut_accel = 0
 
 ; Some printers may need a boost of power to complete the cut without skipping steps.
 ; One option is to increase the current for thost steppers in config.g. Another
@@ -399,3 +413,78 @@ global Machine_log = true
 ; Low-spool warning: when the spool of the current lane has less than this many mm left (spool tracking on) a message is shown
 ; once. 0 = off. 1 kg of 1.75 mm PLA is roughly 330000 mm.
 global Machine_low_spool = 0
+
+; In-print runout and break detection (K1-02; Klipper: enable_hub_runout, enable_tool_runout, unload_on_runout):
+;   [0] lane runout handling on (the filament monitor on the lane's load switch; prep-switch runout later), [1] hub break monitor
+;   (the hub switch is empty while the lane's prep switch still sees filament), [2] toolhead break monitor (the toolhead sensor is empty while
+;   the hub still sees filament; needs the extruder input switch Machine_extruder_switches[0]),
+;   [3] runout without a usable backup lane: true = pause, unload the tail with T-1 and show the menu (reload / other lane),
+;       false = pause only (Klipper behaviour: nothing is unloaded)
+global Machine_runout = [true, true, true, true]
+
+; Toolhead sensor checks (K2-01; Klipper tool_max_unload_attempts, tool_sensor_after_extruder, tool_max_load_checks). They only act when
+; Machine_extruder_switches[0] (before the gears; bound as an input at boot only with Machine_features[8] == 1, because a pin cannot
+; be an input and the 'f2 endstop of load method 2 at the same time) and / or [1] (after the gears, always bound at boot) are set.
+;   Machine_tool_unload: [0] how many extra retractions of Machine_extruder_measurements[0] to try while a toolhead sensor still sees
+;                        filament after the unload, then pause with "stuck in the toolhead"; [1] extra mm to retract once the sensors clear
+global Machine_tool_unload = [4, 0]
+;   Machine_tool_load_checks: after the prime, how many extra 10 mm steps to extrude while the sensor after the gears still sees no filament
+global Machine_tool_load_checks = 4
+
+; Quiet mode (K3-02 B, Klipper AFC_QUIET_MODE / quiet_moves_speed): [enabled, maximum lane speed in mm/s]. When enabled the lane speeds
+; (AFC_load_retract_speed, AFC_long_move_speed) are capped at the maximum. Toggle live with the AFC - Quiet Mode macro.
+global Machine_quiet = [false, 50]
+
+; Filament temperature defaults (K6-01; Klipper default_material_temps, common_density_values, temp_wait_tolerance, lower_extruder_temp_on_change).
+; [key, value] pairs. A lane's filament type (Lane - Set Filament) is matched case-sensitively as a substring of the key, first match wins, so
+; keep the keys in capitals; "default" is used when nothing matches. Temperatures are used for loading / unloading when the lane has no
+; temperature of its own (the slicer's); densities are the suggestion in Spool - Create (g/cm3).
+global Machine_material_temps = [["default", 235], ["PLA", 210], ["PETG", 235], ["ABS", 235], ["ASA", 235]]
+global Machine_material_density = [["default", 1.24], ["PLA", 1.24], ["PETG", 1.23], ["ABS", 1.04], ["ASA", 1.07]]
+; Wait for the nozzle to be within this many degrees of the target (M116 S) in tpre / tpost
+global Machine_temp_tolerance = 5
+; false = never cool the nozzle for a tool change (the target is at least the tool's current target)
+global Machine_lower_temp_on_change = true
+
+; Pause / resume (K6-03): the example pause.g / resume.g in sys/ raise Z by this many mm when a print pauses (Klipper z_hop) and return to the
+; pause position on resume. 0 = no hop.
+global Machine_zhop = 5
+; true = when a print ends (stop.g) and the tool is unloaded, every tool draws from its own lane again and the backup lanes are cleared
+; (Klipper RESET_AFC_MAPPING RUNOUT=yes). false = keep the map and the backups between prints.
+global Machine_reset_map_on_end = false
+
+; Park / poop / brush extras (K5-02, Klipper park_z / zhop, cooling_time, z offset, brush order). All defaults leave today's behaviour.
+; Z hop (mm) added to max(park Z, current Z) before the park XY move (Klipper z_hop in AFC_PARK). 0 = none.
+global Machine_park_zhop = 0
+; Absolute Z (mm) to lower to after the park XY move, to reduce ooze (Klipper park_z). 0 = stay at the safe height.
+global Machine_park_z_low = 0
+; Seconds to wait after each purge blob so it can cool and release (added to Machine_part_cooling_fan[2]).
+global Machine_purge_cool_time = 0
+; Z offset (mm) added to the purge start height.
+global Machine_purge_z = 0
+; Brush timing: 0 = once at the end of tpost (today), 1 = Klipper: after the poop and after the kick
+global Machine_brush_order = 0
+
+; Bypass mode (K4-02, Klipper virtual bypass / pause_when_bypass_active): filament fed by hand straight to the extruder, the AFC does nothing.
+; Optional sensor pin (main board) that sees filament at the bypass entrance; "nil" = none. With a sensor, filament present = bypass on.
+global Machine_bypass_switch = "nil"
+; true = a tool change in a print while bypass is active pauses the print with a message instead of silently doing nothing
+global Machine_bypass_pause = false
+
+; Toolhead LED (K4-07, Klipper AFC_extruder status LEDs): [strip number (M950 E), first LED, number of LEDs]; -1 = none. The strip must be
+; defined elsewhere (config.g). It shows the colour of the lane that is loaded in the toolhead (dark when none).
+global Machine_toolhead_led = [-1, 0, 1]
+
+; Cutter blade life (K4-04, Klipper tool_cut_threshold): a warning is shown 1000 cuts before this many cuts on one blade and at the limit.
+; AFC - Change Blade restarts the counter. 0 = no warning.
+global Machine_cut_threshold = 10000
+
+; Automatic spool switch (K6-04, Klipper auto_spool_switch / auto_spool_switch_threshold): [enable, threshold in mm left on the spool].
+; When the spool of the tool's lane has no more than that left, the print is paused and the lane's backup lane (Lane - Set Backup) takes over
+; BEFORE the spool runs out (needs spool tracking). Only when the backup lane is loaded and holds more than the threshold itself.
+global Machine_auto_switch = [false, 10000]
+
+; Homing (K6-06, Klipper auto_home / auto_level_macro): true = tpre, tfree and park home the printer with G28 when an axis is not homed;
+; false = they pause with "home first" instead. Machine_auto_level_macro = a macro (full path) run after such an automatic G28, "" = none.
+global Machine_auto_home = true
+global Machine_auto_level_macro = ""

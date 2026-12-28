@@ -115,6 +115,27 @@ set global.AFC_mainboard[var.unit_number] = 1
 
 ;set global.AFC_print_current[var.unit_number] = 0
 
+;** TurtleNeck buffer: the lane motor's share of the mix while the advance / trailing switch is hit. 1 = in step with the extruder.
+;** Klipper multiplier_low / multiplier_high. The defaults below are Klipper's.
+;set global.AFC_buffer_factors[var.unit_number] = [0.9, 1.1]
+;** true = the factor stays after the switch is released until the other switch is hit (Klipper). false = back to 1.0 on release.
+;set global.AFC_buffer_latch[var.unit_number] = true
+;** Clog / not-feeding detection while a switch stays hit: 0 = off, 1 (least) - 10 (most) sensitive. Pauses after (11 - value) * 10 mm.
+;set global.AFC_buffer_error_sensitivity[var.unit_number] = 0
+
+;** Espooler (the DC motor on the spool; needs AFC_features[u][0] = true). Klipper enable_assist, enable_assist_weight, delta_movement,
+;** kick_start_time, max_motor_rpm, fwd/rwd_speed_multiplier, n20_break_delay_time:
+;** [print assist on, assist below this many g, assist every this many mm, kick start s, max rpm, forward multiplier, rewind multiplier, brake s]
+;** With the assist on, a short full-speed pulse turns the spool every 150 mm of extrusion once the spool is lighter than the weight,
+;** and rewinds use a speed calculated from the spool size. Brake s > 0 brakes the motor after a rewind (check your driver first).
+;set global.AFC_espooler[var.unit_number] = [false, 500, 150, 0.07, 465, 0.5, 0.5, 0]
+;** Spool [inner diameter, outer diameter, width] in mm and gearing [spool ratio, espool rot dist, full spool g]
+;set global.AFC_spool_dims[var.unit_number] = [75, 200, 60]
+;set global.AFC_espooler_gear[var.unit_number] = [2, 132.9, 1000]
+
+;** true = remove or unload a lane's filament and its spool assignment and colour stay (Klipper remember_spool)
+;set global.AFC_remember_spool[var.unit_number] = false
+
 ;** This is the length to use for the loading and measuring and should be greater than the main bowden length.
 ;** There is no reason to change this default value
 ;** The array size must not be increased

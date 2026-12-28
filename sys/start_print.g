@@ -18,6 +18,8 @@ var lane_number = global.AFC_tool_map[var.tool_number][1]                       
 var length_filament_soak = 0
 
 set global.Machine_cancelled = false                                                ; reset the cancelled global value to false
+set global.AFC_toolchanges_done = 0														; tool-change progress restarts (K6-06)
+set global.AFC_runout_request = [-1, 0]											; no runout request is pending for a new print (K1-02)
 
 if exists(param.L)
 	M98 P"0:/sys/AFC/Macros/validate_job.g" L{param.L}								; check the lanes the job needs (loaded, measured, enough spool)
@@ -60,7 +62,11 @@ if global.Machine_cancelled = true                                              
 
 set global.AFC_extruder_temp[var.unit_number][var.lane_number] = param.C
 
-T{param.K}
+if move.motionSystems[0].currentTool == param.K && global.AFC_loaded_tool == param.K	; already loaded and selected (boot "Keep", Lane - Set Loaded In Toolhead, previous print): RRF runs no tpre/tpost
+	G92 E0																			; the slicer's start code counts E from 0 again
+	M98 P"0:/sys/AFC/Macros/tool_rearm.g" A{param.K}								; re-arm the in-print sensors and the spool tracking baseline (B61)
+else
+	T{param.K}
 
 if global.Gcode_hotend_temp_override == 0										; check whether the hotend temperature should be overriden
 	M568 P{param.K} S{param.C} R{param.C} A2		                                                ; set hotend Temperature to whatever is set in slicer

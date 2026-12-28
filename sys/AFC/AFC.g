@@ -28,6 +28,14 @@ while iterations < #global.AFC_unit_CAN_ids
 if fileexists("0:/sys/AFC/Machine/Machine_user_vars.g")                                                         ; Checks for the existence of an optional user override file.
     M98 P"0:/sys/AFC/Machine/Machine_user_vars.g"                                                               ; Load machine user overrides
 
+; --- Saved live tuning (K4-06, KD5): Status/overrides.g is written by overrides_save.g and wins over the user files ---
+if fileexists("0:/sys/AFC/Status/overrides.g")
+    M98 P"0:/sys/AFC/Status/overrides.g"
+
+; --- Quiet mode (K3-02 B): cap the lane speeds after all user files have set them ---
+if global.Machine_quiet[0]
+    M98 P"0:/sys/AFC/Macros/quiet_apply.g" B1
+
 ; --- Motor Driver Setup ---
 ; Initialize the driver direction (M569) for every motor in every unit.
 while iterations < #global.AFC_unit_CAN_ids
@@ -45,6 +53,16 @@ if global.Machine_features[8] == 1 && global.Machine_extruder_switches[0] != "ni
     while iterations < #move.extruders
         M574 E{iterations} P{global.AFC_unload_input_numbers[0]}
 
+; --- Toolhead sensor after the gears (K2-01) ---
+; J = AFC_toolhead_input_numbers[1]. Always bound when configured: nothing else uses this pin. (The sensor before the gears,
+; Machine_extruder_switches[0], is the 'f2 endstop of load method 2, so it is only an input with initial unload 1, above.)
+if global.Machine_extruder_switches[1] != "nil"
+    M950 J{global.AFC_toolhead_input_numbers[1]} C{global.Machine_extruder_switches[1]}
+
+; --- Bypass sensor (K4-02) ---
+if global.Machine_bypass_switch != "nil"
+    M950 J{global.AFC_bypass_input} C{global.Machine_bypass_switch}
+
 ; --- LED Configuration ---
 ; Configures the Neopixel strips for each unit.
 while iterations < #global.AFC_unit_CAN_ids
@@ -58,6 +76,19 @@ while iterations < #global.AFC_unit_CAN_ids
 ; Loads the saved status of lanes, lengths, and colors from the Status folder.
 if fileexists("0:/sys/AFC/Status/status.g")
     M98 P"0:/sys/AFC/Status/status.g"
+
+; --- Lane state (K0-04): 0 empty / 1 loaded from the restored records, 2 for the lane of the tool recorded as loaded ---
+while iterations < #global.AFC_unit_CAN_ids
+    set var.curUnit = iterations
+    while iterations < global.AFC_unit_total_lanes[var.curUnit]
+        if global.AFC_lanes[var.curUnit][iterations][0]
+            set global.AFC_lane_state[var.curUnit][iterations] = 1
+if global.AFC_loaded_tool >= 0 && global.AFC_loaded_tool < #global.AFC_tool_map
+    set global.AFC_lane_state[global.AFC_tool_map[global.AFC_loaded_tool][0]][global.AFC_tool_map[global.AFC_loaded_tool][1]] = 2
+
+; --- Statistics (K4-04) ---
+if fileexists("0:/sys/AFC/Status/stats.g")
+    M98 P"0:/sys/AFC/Status/stats.g"
 
 ; --- Spool Tracking Restoration ---
 ; Restores Spool IDs to specific lanes

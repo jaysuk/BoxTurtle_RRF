@@ -350,6 +350,77 @@ set global.Machine_tip_skinnydip[3] = 0
 ;** Pause time in the cooling zone after the dip in seconds.
 set global.Machine_tip_skinnydip[4] = 0
 
+;** Runout and break detection while printing: [lane runout, hub break, toolhead break, unload without backup]
+;** Lane runout pauses, unloads the tail and uses the backup lane (or asks); hub break = the hub switch is empty while the lane still
+;** has filament; toolhead break = the toolhead sensor (Machine_extruder_switches[0]) is empty while the hub has filament.
+;** The last entry false = pause only when there is no backup lane (nothing is unloaded).
+set global.Machine_runout = [true, true, true, true]
+
+;** Toolhead sensors (Machine_extruder_switches[0] before the gears, [1] after the gears; "nil" = not installed).
+;** [attempts, extra mm]: while a sensor still sees filament after the unload, retract another Machine_extruder_measurements[0] up to
+;** [attempts] times, then pause ("stuck in the toolhead"). Afterwards retract [extra mm] more (0 = none).
+set global.Machine_tool_unload = [4, 0]
+;** After the prime, extrude up to this many extra 10 mm steps while the sensor after the gears still sees no filament.
+set global.Machine_tool_load_checks = 4
+
+;** Quiet mode: [enabled, maximum lane speed in mm/s]. Caps every lane move (load, unload, long fast moves) at that speed.
+set global.Machine_quiet = [false, 50]
+
+;** Default nozzle temperatures by filament type (used when a lane has no temperature from the slicer) and densities (g/cm3).
+;** The lane type is matched as a substring (case-sensitive) of the key; "default" is used when nothing matches.
+set global.Machine_material_temps = [["default", 235], ["PLA", 210], ["PETG", 235], ["ABS", 235], ["ASA", 235]]
+set global.Machine_material_density = [["default", 1.24], ["PLA", 1.24], ["PETG", 1.23], ["ABS", 1.04], ["ASA", 1.07]]
+;** Tool changes wait until the nozzle is within this many degrees of the target.
+set global.Machine_temp_tolerance = 5
+;** false = do not cool the nozzle for a tool change to a lane with a lower temperature.
+set global.Machine_lower_temp_on_change = true
+
+;** Pause / resume: Z hop in mm used by the example sys/pause.g and sys/resume.g (0 = none).
+set global.Machine_zhop = 5
+
+;** Cutter extras (all optional; the defaults leave the cut as before).
+;** Machine_cut_location may have a third value, the Z of the pin: set global.Machine_cut_location = [x, y, z]
+;** Clear point: with a margin the head first goes that far inward from the pin if it starts between the pin and the bed edge, and
+;** leaves through the same point. Exit order "x", "y" or "xy".
+set global.Machine_cut_safe_margin = [0, 0]
+set global.Machine_cut_safe_move_first = "x"
+;** Servo that extends the cutter pin during the cut: [enable, servo number, pin name, angle in, angle out, dwell ms]
+set global.Machine_cut_servo = [false, 11, "nil", 0, 90, 200]
+;** Acceleration during the cut in mm/s^2 (0 = unchanged). Return to the starting position after the cut: Machine_cut_restore_pos = true
+set global.Machine_cut_accel = 0
+
+;** Park / purge / brush extras (all default to the old behaviour).
+;** Park: Z hop added before the XY move (mm), and an optional Z to lower to afterwards (0 = stay up).
+set global.Machine_park_zhop = 0
+set global.Machine_park_z_low = 0
+;** Purge: seconds to cool after each blob, extra start-height offset (mm). Machine_purge_restore = true returns to the starting position afterwards.
+set global.Machine_purge_cool_time = 0
+set global.Machine_purge_z = 0
+;** Brush timing: 0 = at the end of the tool change, 1 = after the poop and after the kick (Klipper).
+set global.Machine_brush_order = 0
+
+;** Bypass mode: optional sensor pin at the bypass entrance (filament present = bypass on; "nil" = none), and whether a print that
+;** starts a tool change while bypass is active is paused. Switch the mode with the "AFC - Bypass" macro.
+set global.Machine_bypass_switch = "nil"
+set global.Machine_bypass_pause = false
+
+;** LEDs: toolhead LED [strip, first LED, count] (-1 = none) showing the loaded lane's colour, and the colour table
+;** (code -> [r, g, b] 0-255; see AFC_Units_Setup.g for the meaning of codes 0-10). AFC - LEDs On/Off switches all LEDs.
+set global.Machine_toolhead_led = [-1, 0, 1]
+
+;** Cutter blade life: warn 1000 cuts before this many cuts on one blade, and at the limit (0 = never). See AFC - Change Blade / AFC - Stats.
+set global.Machine_cut_threshold = 10000
+
+;** Automatic spool switch: [enable, mm left on the spool]. Switches to the lane's backup lane (Lane - Set Backup) before the spool runs out.
+set global.Machine_auto_switch = [false, 10000]
+
+;** Homing: true = tool changes home the printer when needed, false = pause with "home first". Optional macro run after that G28, e.g. "0:/macros/Level".
+set global.Machine_auto_home = true
+set global.Machine_auto_level_macro = ""
+;set global.AFC_led_colours[7] = [255, 255, 255]
+;** true = reset the tool map and the backup lanes when a print ends (after the tool was unloaded).
+set global.Machine_reset_map_on_end = false
+
 ;**░█▀▄░█▀█░░░█▀█░█▀█░▀█▀░░░█▀▀░█▀▄░▀█▀░▀█▀░░░█▀█░█▀█░█▀▀░▀█▀░░░█░█░█▀▀░█▀▄░█▀▀░█░█░█
 ;**░█░█░█░█░░░█░█░█░█░░█░░░░█▀▀░█░█░░█░░░█░░░░█▀▀░█▀█░▀▀█░░█░░░░█▀█░█▀▀░█▀▄░█▀▀░▀░▀░▀
 ;**░▀▀░░▀▀▀░░░▀░▀░▀▀▀░░▀░░░░▀▀▀░▀▀░░▀▀▀░░▀░░░░▀░░░▀░▀░▀▀▀░░▀░░░░▀░▀░▀▀▀░▀░▀░▀▀▀░▀░▀░▀

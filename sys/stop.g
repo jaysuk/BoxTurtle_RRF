@@ -34,3 +34,5 @@ while iterations < #global.AFC_unit_CAN_ids
 	while iterations < global.AFC_unit_total_lanes[var.unit_number]
 		set var.lane_number = iterations
 		set global.AFC_extruder_temp[var.unit_number][var.lane_number] = 0
+if global.Machine_reset_map_on_end && move.motionSystems[0].currentTool == -1										; K6-03: back to the factory tool map / no backup lanes once the tool is unloaded
+	M98 P"0:/sys/AFC/Macros/map_reset.g"

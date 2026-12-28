@@ -1,0 +1,13 @@
+; pause.g - example (K6-03). Copy to 0:/sys/pause.g (remove ".example") unless you already have your own.
+; Run by RRF whenever a print is paused: M25, M226, a filament runout, an AFC error (afc_error.g Q1), the buffer fault.
+; RRF saves the position as restore point 1 before this file runs; resume.g returns to it.
+; Raises Z by Machine_zhop (Klipper z_hop) and moves to the AFC park position when the park feature is set up.
+
+M83                                                                              ; relative extrusion
+var z_idx = global.Machine_axis_number[2]
+if global.Machine_zhop > 0 && move.axes[var.z_idx].machinePosition + global.Machine_zhop <= move.axes[var.z_idx].max
+    G91
+    G1 Z{global.Machine_zhop} F{global.Machine_travel_speed[1] * 60}               ; hop first so the nozzle clears the print
+    G90
+if global.Machine_features[3] && global.Machine_park[0] != -1 && global.Machine_park[1] != -1
+    G1 X{global.Machine_park[0]} Y{global.Machine_park[1]} F{global.Machine_travel_speed[0] * 60}   ; out of the way of the print

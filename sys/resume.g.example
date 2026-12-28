@@ -1,0 +1,9 @@
+; resume.g - example (K6-03). Copy to 0:/sys/resume.g (remove ".example") unless you already have your own.
+; Run by RRF when a paused print is resumed (M24). AFC runout and error recovery unload and reload filament while paused (the head
+; moves for the cut, park, poop and brush), so the head must return to where the pause saved it (restore point 1).
+; Moves to the saved X/Y at the hop height (Klipper resume_speed), then lowers to the saved Z (Klipper resume_z_speed).
+
+M83                                                                              ; relative extrusion
+G90
+G1 R1 X0 Y0 Z{global.Machine_zhop} F{global.Machine_travel_speed[0] * 60}         ; over the pause position, at the hop height
+G1 R1 X0 Y0 Z0 F{global.Machine_travel_speed[1] * 60}                             ; down onto the print

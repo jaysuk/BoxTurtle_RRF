@@ -47,6 +47,7 @@ var bufferStartNumber = 0
 var bufferInputStartNumber = 0
 var hubInputStartNumber = 0
 var unloadInputStartNumber = 0
+var loadInputStartNumber = 0
 
 ; --- Calculate Total System Capacity ---
 ; Iterates through all units to calculate the grand total of available filament lanes.
@@ -137,6 +138,13 @@ global AFC_max_min_axes = vector(#global.AFC_unit_CAN_ids, [-500, 20000])
 ; load speed. Long speed in mm/s (0 = off: home all the way at the load speed); the lane stepper's max speed (AFC_steppers[6]) caps it.
 global AFC_long_move_speed = vector(#global.AFC_unit_CAN_ids, 60)
 global AFC_load_undershoot = vector(#global.AFC_unit_CAN_ids, 50)
+; Quiet mode (K3-02 B): quiet_apply.g caps the speeds above and keeps the normal ones here as [load, unload, extruder, long] per unit
+global AFC_quiet_saved = vector(#global.AFC_unit_CAN_ids, [0, 0, 0, 0])
+global AFC_quiet_active = false
+
+; Results of lane_temp.g (target nozzle temperature) and material_lookup.g (table value), K6-01
+global AFC_temp_target = 220
+global AFC_material_value = -1
 ; Lane motor current in mA while the lane is synced to the extruder for printing (G21); 0 = keep the lane current AFC_steppers[4]
 global AFC_print_current = vector(#global.AFC_unit_CAN_ids, 0)
 
@@ -176,6 +184,21 @@ while iterations < #global.AFC_unit_CAN_ids
 global AFC_lowspool_trigger = var.bufferStartNumber + #global.AFC_unit_CAN_ids
 global AFC_spool_left = -1
 
+; Runout request mailbox (K1-02): a monitor trigger file stores [tool, reason] (reason 1 hub break, 2 toolhead break; 0 runout and
+; 3 low spool are reserved for the lane runout / auto spool switch) and pauses the print; sys/daemon.g sees the pause and runs runout.g.
+; [-1, 0] = nothing pending.
+global AFC_runout_request = [-1, 0]
+
+; Tool whose hub / toolhead break monitors are armed (tool_sensors_break.g), -1 = none. daemon.g disarms them when the job has ended.
+global AFC_break_armed = -1
+
+; --- In-print monitor triggers (K0-03; used by K1-02) ---
+; Per unit [prep-switch runout, hub break, toolhead break]: three M581.1 expression triggers armed by tpost and deleted at the start of
+; tfree, numbered after the low-spool trigger. config_check.g warns when the highest trigger exceeds the board's limit.
+global AFC_monitor_triggers = vector(#global.AFC_unit_CAN_ids, [0, 0, 0])
+while iterations < #global.AFC_unit_CAN_ids
+    set global.AFC_monitor_triggers[iterations] = [global.AFC_lowspool_trigger + 1 + iterations * 3, global.AFC_lowspool_trigger + 2 + iterations * 3, global.AFC_lowspool_trigger + 3 + iterations * 3]
+
 ; --- Trigger Input Numbers ---
 ; Assigns Logical Input numbers (P parameter in M950/M581) sequentially per lane.
 global AFC_trigger_input_numbers = vector(#global.AFC_unit_CAN_ids, 0)
@@ -199,6 +222,21 @@ while iterations < #global.AFC_unit_CAN_ids
     set global.AFC_buffer_input_numbers[iterations][1] = var.bufferInputStartNumber + 1
     set var.bufferInputStartNumber = var.bufferInputStartNumber + 2
 
+; --- TurtleNeck buffer behaviour (K2-02; Klipper multiplier_low / multiplier_high / filament_error_sensitivity) ---
+; [low, high]: share of the lane motor in the mix while the advance / trailing switch is hit (1 = in step with the extruder).
+; KD3 (2026-10-20): the Klipper defaults 0.9 / 1.1 with the latch, a deliberate change from the old 0.95 / 1.05 that returned to 1.0.
+global AFC_buffer_factors = vector(#global.AFC_unit_CAN_ids, [0.9, 1.1])
+; true = the factor stays after the switch is released until the other switch is hit (Klipper); false = back to 1.0 (before K2-02)
+global AFC_buffer_latch = vector(#global.AFC_unit_CAN_ids, true)
+; Clog / not-feeding detection: 0 = off, 1-10 = pause after (11 - sensitivity) * 10 mm of extrusion while a switch stays hit
+global AFC_buffer_error_sensitivity = vector(#global.AFC_unit_CAN_ids, 0)
+; Runtime (not persisted): buffer active for the loaded tool, last state (0 neutral, 1 trailing switch hit = Klipper "Advancing",
+; 2 advance switch hit = Klipper "Trailing"), AFC_extruded_fwd at the last press (-1 = not watching), fault watch allowed (after tpost)
+global AFC_buffer_enabled = vector(#global.AFC_unit_CAN_ids, false)
+global AFC_buffer_state = vector(#global.AFC_unit_CAN_ids, 0)
+global AFC_buffer_edge_pos = vector(#global.AFC_unit_CAN_ids, -1.0)
+global AFC_buffer_fault_armed = vector(#global.AFC_unit_CAN_ids, false)
+
 ; --- Hub & Unload Input Numbers ---
 ; Assigns Input numbers for the Hub switch and Unload sensors.
 global AFC_hub_input_numbers = vector(#global.AFC_unit_CAN_ids, 0)
@@ -212,6 +250,24 @@ set var.unloadInputStartNumber = global.AFC_hub_input_numbers[var.lastUnit] + 1
 while iterations < #global.AFC_unit_CAN_ids
     set global.AFC_unload_input_numbers[iterations] = var.unloadInputStartNumber
     set var.unloadInputStartNumber = var.unloadInputStartNumber + 1
+
+; Load-switch inputs (K0-03): the current lane's load switch is bound on this J during a print for the hub-break monitor (K1-02) and
+; the live load check (K3-04). One per unit, after the unload inputs.
+global AFC_load_input_numbers = vector(#global.AFC_unit_CAN_ids, 0)
+set var.loadInputStartNumber = global.AFC_unload_input_numbers[var.lastUnit] + 1
+while iterations < #global.AFC_unit_CAN_ids
+    set global.AFC_load_input_numbers[iterations] = var.loadInputStartNumber
+    set var.loadInputStartNumber = var.loadInputStartNumber + 1
+
+; Toolhead sensor inputs [before the gears, after the gears] (K0-03; used by K2-01 and the toolhead-break monitor). [0] is the extruder
+; input switch that boot already binds (Machine_extruder_switches[0], shared by all heads), [1] is new, after the load inputs.
+global AFC_toolhead_input_numbers = [global.AFC_unload_input_numbers[0], global.AFC_load_input_numbers[var.lastUnit] + 1]
+
+; Bypass mode (K4-02): switch (persisted in status.g), the evaluated state (bypass_check.g) and the input of the optional bypass sensor
+; (after the toolhead sensors; bound at boot when Machine_bypass_switch is set)
+global AFC_bypass = false
+global AFC_bypass_active = false
+global AFC_bypass_input = global.AFC_toolhead_input_numbers[1] + 1
 
 ; --- Distance Configuration ---
 global AFC_hub_retract_distance = vector(#global.AFC_unit_CAN_ids, 35)
@@ -338,6 +394,52 @@ global AFC_dcm_out_no = [0, 1, 2]
 ; DC motor speed 0..1 (1 = full power, the pins stay digital) and the PWM frequency used when the speed is below 1
 global AFC_dc_speed = 1.0
 global AFC_dc_freq = 500
+
+; --- Espooler (DC motor on the spool) print assist and proportional rewind (K3-03, Klipper Espooler / enable_assist*) ---
+; [assist on while printing, assist when the spool has less than this many g, assist every this many mm of extrusion, kick start s (full duty),
+;  max motor rpm, forward speed multiplier, rewind speed multiplier, brake s after a rewind (0 = no brake)]
+; Everything is off by default: with the assist off and the brake 0 nothing changes. A rewind uses the calculated duty only with the assist on.
+global AFC_espooler = vector(#global.AFC_unit_CAN_ids, [false, 500, 150, 0.07, 465, 0.5, 0.5, 0])
+; Spool [inner diameter, outer diameter, width] in mm
+global AFC_spool_dims = vector(#global.AFC_unit_CAN_ids, [75, 200, 60])
+; Espooler gearing [spool ratio, espool rot dist, full spool filament weight g] (Klipper spool_ratio, espool_rot_dist, full_weight)
+global AFC_espooler_gear = vector(#global.AFC_unit_CAN_ids, [2, 132.9, 1000])
+; Runtime: forward extrusion odometer value (AFC_extruded_fwd) at the last assist pulse per tool, -1 = not started; results of spool_weight.g / espooler_calc.g
+global AFC_espooler_last = vector(global.AFC_unit_total_available_lanes, -1.0)
+global AFC_spool_weight = -1
+global AFC_espooler_value = -1
+
+; One-line lane overview for DWC (status_summary.g, K8-01): "T2 | U0 .LT. | U1 L.L!"
+global AFC_status = "starting"
+
+; Tool-change progress (K6-06): the slicer start G-code sets AFC_toolchanges_total (e.g. "set global.AFC_toolchanges_total = {total_toolchanges}" in
+; OrcaSlicer); tpost counts AFC_toolchanges_done and prints "Change k of n". start_print.g clears both.
+global AFC_toolchanges_total = 0
+global AFC_toolchanges_done = 0
+; Generated system files (K6-06): Create System Files writes AFC_gen_version into tpre.g; tpre warns once when the number it sees differs.
+; Bump AFC_gen_version whenever the generator changes. 0 = the file is older than the check.
+global AFC_gen_version = 2
+global AFC_gen_seen = 0
+global AFC_gen_warned = false
+
+; Spool data (K6-05, Klipper remember_spool / SET_NEXT_SPOOL_ID): true = the lane keeps its spool assignment and filament data when its
+; filament is removed or unloaded; spool_next_id = the spool the next inserted filament gets (-1 = none, cleared after use)
+global AFC_remember_spool = vector(#global.AFC_unit_CAN_ids, false)
+global spool_next_id = -1
+
+; Automatic spool switch (K6-04): true once the switch was requested for this tool, so it happens once; tpre clears it
+global AFC_auto_switched = vector(global.AFC_unit_total_available_lanes, false)
+
+; --- Statistics (K4-04, Klipper AFC_stats), persisted in Status/stats.g by stats_save.g ---
+; [tool changes, changes since the last error, load seconds, loads, unload seconds, unloads, cuts, cuts since the blade change, blade changed (text)]
+global AFC_stats = [0, 0, 0, 0, 0, 0, 0, 0, "unknown"]
+global AFC_lane_loads = vector(#global.AFC_unit_CAN_ids, 0)
+global AFC_dc_runtime = vector(#global.AFC_unit_CAN_ids, 0)
+global AFC_dc_started = vector(#global.AFC_unit_CAN_ids, 0)
+while iterations < #global.AFC_unit_CAN_ids
+    set global.AFC_lane_loads[iterations] = vector(global.AFC_unit_total_lanes[iterations], 0)
+    set global.AFC_dc_runtime[iterations] = vector(global.AFC_unit_total_lanes[iterations], 0.0)
+    set global.AFC_dc_started[iterations] = vector(global.AFC_unit_total_lanes[iterations], 0)
 ; true = the DC motor also assists while loading (tpre), not only while unloading
 global AFC_dc_load_assist = false
 
@@ -374,6 +476,21 @@ global AFC_LED_array = vector(#global.AFC_unit_CAN_ids, 0)
 while iterations < #global.AFC_unit_CAN_ids
     set global.AFC_LED_array[iterations] = vector(global.AFC_unit_total_lanes[iterations], 0)
 
+; LED colour table (K4-07, Klipper led_* options): AFC_LED_array[u][l] is a code, this table gives its [red, green, blue] 0..255.
+; 0 empty/error red, 1 loaded green (the filament colour when one is set), 2 tooled / busy blue, 3 white, 4 attention yellow, 5 magenta,
+; 6 cyan, 7 loading (Klipper led_loading: white), 8 unloading (1, 1, 0.5), 9 tool loaded idle (0.4, 0.4, 0), 10 not ready (red).
+; Codes 0-6 are the colours used before K4-07. Change a row in your Machine_user_vars.g to recolour a state.
+global AFC_led_colours = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255], [255, 128, 0], [255, 0, 128], [0, 255, 255], [255, 255, 255], [255, 255, 128], [102, 102, 0], [255, 0, 0]]
+; false = every LED dark (AFC - LEDs On/Off, Klipper TURN_OFF_AFC_LED); AFC_LED_array keeps the states
+global AFC_led_enabled = true
+
+; Lane state (K0-04, Klipper AFCLaneState), not persisted: 0 empty, 1 loaded (parked), 2 tooled (its tool is selected and loaded),
+; 3 loading, 4 unloading, 5 ejecting (Lane - Unload), 6 calibrating (Measure macros), 7 error (afc_error with a tool).
+; AFC.g derives 0/1/2 from the restored records; the in-print runout monitors only react to state 2 (K1-02).
+global AFC_lane_state = vector(#global.AFC_unit_CAN_ids, 0)
+while iterations < #global.AFC_unit_CAN_ids
+    set global.AFC_lane_state[iterations] = vector(global.AFC_unit_total_lanes[iterations], 0)
+
 ; ########## Spool Tracking #######
 
 ; Spool assigned to each lane: [u][l] = {spoolId (-1 = none), trackingActive}. Persisted in Status/spool_status.g.
@@ -407,6 +524,12 @@ global spool_extrusion_baseline = vector(global.AFC_unit_total_available_lanes, 
 
 ; Accumulated un-saved extrusion length for daemon.g to trigger periodic SD writes
 global spool_unsaved_extrusion = vector(global.AFC_unit_total_available_lanes, 0.0)
+
+; Forward-only extrusion odometer per AFC tool (mm, indexed by RRF tool), advanced every second by daemon.g from the extruder position
+; with the spool-tracking high-water-mark rule. AFC_extruded_mark is the high-water mark (restarted by tpost / tool_rearm.g).
+; "mm extruded since X" = AFC_extruded_fwd[t] minus a snapshot taken at X (clog detection, espooler assist).
+global AFC_extruded_fwd = vector(global.AFC_unit_total_available_lanes, 0.0)
+global AFC_extruded_mark = vector(global.AFC_unit_total_available_lanes, 0.0)
 
 ; ########## Button Lists (Merged into M291_data) ##########
 
