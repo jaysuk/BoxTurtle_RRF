@@ -302,7 +302,7 @@ Legend for the **Gap** column: ✅ parity or better · ◐ partial · ✗ missin
 | `spool_read_all.g`, `spool_write.g` | `AFC_spool.set_spoolID`, Spoolman via Moonraker | local files vs Spoolman | ◐ `G10` |
 | `step_through_macro.g` | – | dead code (no callers) | – |
 | `tfree.g` | `TOOL_UNLOAD` / `unload_sequence` / `do_tool_cut_tip_form` | §3.4. Missing: verify the toolhead is empty (sensor), unload attempts, espooler-assisted rewind, separate unload bowden length, hub cutter, `post_unload_macro`, z-hop | ◐ `G18` `G22` `G29` `G32` |
-| `tip_form.g` | `AFC_form_tip.tip_form` | Same parameters. Differences: B59 ramming; Klipper's separation is −15 mm then 70/20/10 % of the rest at falling speeds, RRF two moves; Klipper ramps cooling speeds linearly, RRF first slow then fast; Klipper restores the temperature afterwards; `TEST/GET/SET_TIP_FORMING` commands | ◐ B59 |
+| `tip_form.g` | `AFC_form_tip.tip_form` | Same parameters. Differences: B59 ramming; Klipper's separation is −15 mm then 70/20/10 % of the rest at falling speeds, RRF two moves; Klipper ramps cooling speeds linearly, RRF first slow then fast; Klipper restores the temperature afterwards; `TEST/GET/SET_TIP_FORMING` commands | ✅ (K1-03) |
 | `tool_load_no_files.g` | `SET_LANE_LOADED` (sync + set tooled) | Wrapped by `Lane - Set Loaded In Toolhead` (`G24`) | ✅ |
 | `tool_map_swap.g` | `SET_MAP` | Equivalent permutation. RRF restricts to lanes of the same head | ✅ |
 | `tpost.g` | tail of `TOOL_LOAD` + `restore_pos` | §3.3; missing wipe between poop and kick, `post_load_macro`, z-hop restore, toolchange counter | ◐ `G29` |
@@ -419,7 +419,7 @@ Snapmaker, Moonraker or TD-1 are left out.
 | Klipper | RRF | Gap |
 |---|---|---|
 | `VarFile` | `Status/status.g` | ✅ |
-| `default_material_temps` [default 235, PLA 210, PETG 235, ABS 235, ASA 235], `default_material_type`, `common_density_values` | 220 °C fixed fallback; density in spool records | ✗ `G17` |
+| `default_material_temps` [default 235, PLA 210, PETG 235, ABS 235, ASA 235], `default_material_type`, `common_density_values` | `Machine_material_temps` / `_density` | ✅ (K6-01) |
 | `temp_wait_tolerance` [5], `lower_extruder_temp_on_change`, `restore_extruder_temp_on_load_or_unload`, `toolchange_temp_drop` | `M116`, RRF standby temps | ◐ |
 | `disable_weight_check`, `disable_ooze_check`, `disable_print_temp_check` | – | n/a |
 | `auto_spool_switch` [False], `auto_spool_switch_threshold` [25 g] | `Machine_low_spool` (warning) | ◐ `G41` |
@@ -470,9 +470,9 @@ Snapmaker, Moonraker or TD-1 are left out.
 | extruder `deadband`, `toolchange_temp_drop`, LED options, `custom_tool_swap`, `custom_unselect` | – | n/a |
 | buffer `advance_pin`, `trailing_pin` | `AFC_TN_switches` | ✅ |
 | buffer `multiplier_high` [1.1], `multiplier_low` [0.9] | fixed 1.05 / 0.95 | ◐ `G20` |
-| buffer `filament_error_sensitivity` [0–10], `led_*`, `type: FPS_PSF` options | – | ✗ `G20` |
+| buffer `filament_error_sensitivity` [0–10], `led_*`, `type: FPS_PSF` options | – | ◐ K2-02 (LEDs: K4-07) |
 | prep `enable`, `delay_time`, `disable_unload_filament_remapping`, `capture_td1_data` | `Machine_features[6]` | ◐ |
-| form_tip (15 options) | `Machine_tip_*` | ✅ (B59) |
+| form_tip (15 options) | `Machine_tip_*` | ✅ (K1-03) |
 
 ---
 
@@ -488,6 +488,18 @@ Snapmaker, Moonraker or TD-1 are left out.
 | `AFC_button` | physical per-lane buttons (short: load/unload, long: eject) | `G40`; doable with `M950 J` + `M581` |
 | Installer / updater / debug bundle | shell scripts | `G35` |
 
+### 7.1 What the host-side items would take (K8-02 … K8-06, KD2: out of scope for now)
+
+* **K8-02 Spoolman (G10):** needs an SBC with a DSF plugin that reads `spool_tracking` / `spool_active_data` through the DSF object model API,
+  calls Spoolman's REST API (`/api/v1/spool/<id>/use` for the consumption, `GET` for the spool metadata) and writes the metadata back with `set global…`.
+  RRF alone cannot make HTTP calls. The local spool files and `Spool - Set Weight` / `Set Next` (K6-05) cover the standalone case.
+* **Slicer lane data:** Klipper publishes lane colours / materials to the slicer through Moonraker. No known slicer reads this from a Duet. Not applicable.
+* **K8-04 TD-1 (G36):** a USB device on the host; only a DSF plugin could read it. Not applicable on a standalone Duet.
+* **K8-05 other unit types (G42):** the data model is one driver per lane and one hub per unit; selector and stepperless units (NightOwl, HTLF, OpenAMS …) would
+  need a different model. Not planned.
+* **K8-06 runtime tests:** Klipper has pytest suites; a meta-G-code simulator does not exist, so the lint / `check_locals.py` / `xref_globals.py` gates are the safety net.
+  A useful addition would be a check for globals that are declared but never read (the `Machine_extruder_switches[1]` class).
+
 ---
 
 ## 8. Gap register (continues AUDIT.md §3)
@@ -500,28 +512,28 @@ use (all RRF 3.7).
 | ID | Gap | Klipper reference | RRF building blocks / notes | Prio |
 |---|---|---|---|---|
 | G18 | Toolhead sensors: `pin_tool_start` (before gears) and `pin_tool_end` (after gears) for load verification, "toolhead empty" check after unload with retries, and runout/break detection while printing. `Machine_extruder_switches[1]` is declared but never read | `AFC_extruder`, `load_sequence`, `unload_sequence`, `handle_toolhead_runout` | `M950 J` + read `sensors.gpIn` after the toolhead retract; `M591` on the AFC extruder or an `M581` trigger for in-print monitoring; `G1 H1 E` (`M574 E`) as already used for initial unload 1 | High |
-| G19 | Runout on the prep switch (before the lane gears) and hub/toolhead break detection (prep+load present, hub or toolhead lost = break/jam → pause, no lane swap) | `handle_prep_runout`, `handle_hub_runout`, `handle_toolhead_runout` | Prep pins are bound as `M950 J` lane-trigger inputs at boot, so `M591 C<prep pin>` needs the J freed in tpost and re-bound in tfree, **or** keep the J and use an `M581.1` expression trigger on `sensors.gpIn[prepJ].value == 0` while printing (fires during a print, unlike `M581 R2`). See B58 | High |
-| G20 | Buffer parity: latch the multiplier until the opposite switch fires; configurable `multiplier_high/low` (default 1.1/0.9); live-tunable; clog / not-feeding detection when the extruder advances N mm without a buffer state change; buffer LED | `AFC_buffer.AFCBuffer` | Generated trigger files read `global.AFC_buffer_factor[u]`; `daemon.g` or an `M581.1` trigger compares `move.extruders[e].position` with the position stored at the last buffer edge | High |
+| G19 | Runout on the prep switch (before the lane gears) and hub/toolhead break detection (prep+load present, hub or toolhead lost = break/jam → pause, no lane swap) | `handle_prep_runout`, `handle_hub_runout`, `handle_toolhead_runout` | Prep pins are bound as `M950 J` lane-trigger inputs at boot, so `M591 C<prep pin>` needs the J freed in tpost and re-bound in tfree, **or** keep the J and use an `M581.1` expression trigger on `sensors.gpIn[prepJ].value == 0` while printing (fires during a print, unlike `M581 R2`). See B58 | High; **hub/toolhead break monitors done (K1-02 part 1)**, prep-switch runout + eject waits for K1-01 (KD1) |
+| G20 | Buffer parity: latch the multiplier until the opposite switch fires; configurable `multiplier_high/low` (default 1.1/0.9); live-tunable; clog / not-feeding detection when the extruder advances N mm without a buffer state change; buffer LED | `AFC_buffer.AFCBuffer` | Generated trigger files read `global.AFC_buffer_factor[u]`; `daemon.g` or an `M581.1` trigger compares `move.extruders[e].position` with the position stored at the last buffer edge | High; **done (K2-02)**; LEDs and saving the settings: K4-07 / K4-06 |
 | G21 | Lower lane stepper current while synced for printing | `print_current`, `global_print_current` | `M906 E` in `extruder_setup.g B1`/tpost; restore in tfree. **Implemented (implemented 2026-10-20, hardware check H21–H23):** `AFC_print_current[u]` (0 = off) applied by `extruder_setup.g B1`, restored by `B2` at the start of tfree and by `B0` | Med |
-| G22 | Espooler assist while printing (spool < `enable_assist_weight`), PWM rewind scaled to speed and spool diameter, brake/coast, motor runtime | `AFC_assist.Espooler` | `daemon.g` tick with an extrusion delta; `M950 P … Q` PWM already supported; needs weight/diameter (G10) | Med |
-| G23 | Load speed profile: fast bowden move then slow homing (`load_then_home`, `load_undershoot`), long/short speeds, quiet mode | `afcUnit.load_then_home`, `SpeedMode` | Split the `G1 H4` in `load_with_*` into `G1 'f([2]−undershoot)` at a long speed + `G1 H4` at a short speed; global `AFC_quiet` caps `F`. **Implemented (implemented 2026-10-20, hardware check H21–H23)** without quiet mode: `AFC_long_move_speed[u]` (60 mm/s, 0 = off) and `AFC_load_undershoot[u]` (50 mm) in load_with_turtleneck / load_with_preload; the fast stage is an `H4` on the same switch (not a plain `G1`) so a stored length longer than the path still stops at the switch | Med |
+| G22 | Espooler assist while printing (spool < `enable_assist_weight`), PWM rewind scaled to speed and spool diameter, brake/coast, motor runtime | `AFC_assist.Espooler` | `daemon.g` tick with an extrusion delta; `M950 P … Q` PWM already supported; needs weight/diameter (G10) | Med **done (K3-03)** |
+| G23 | Load speed profile: fast bowden move then slow homing (`load_then_home`, `load_undershoot`), long/short speeds, quiet mode | `afcUnit.load_then_home`, `SpeedMode` | Split the `G1 H4` in `load_with_*` into `G1 'f([2]−undershoot)` at a long speed + `G1 H4` at a short speed; global `AFC_quiet` caps `F`. **Implemented (implemented 2026-10-20, hardware check H21–H23)** without quiet mode: `AFC_long_move_speed[u]` (60 mm/s, 0 = off) and `AFC_load_undershoot[u]` (50 mm) in load_with_turtleneck / load_with_preload; the fast stage is an `H4` on the same switch (not a plain `G1`) so a stored length longer than the path still stops at the switch | Med **done (K3-02 A+B)** |
 | G24 | Recovery commands: jog a lane (`LANE_MOVE`), declare a lane loaded in the toolhead (`SET_LANE_LOADED` = `T<n> P0` + `tool_load_no_files.g`), clear the toolhead state (`UNSET_LANE_LOADED`) | `AFC.cmd_LANE_MOVE`, `AFCLane.cmd_SET_LANE_LOADED`, `AFC.cmd_UNSET_LANE_LOADED` | New `macros/Lane - Move`, `Lane - Set Loaded In Toolhead`, `Lane - Clear Toolhead`; reuse `lane_motion_begin/end`. **Implemented (implemented 2026-10-20, hardware check H21–H23)**; the state macros arm/disarm the in-print sensors through the new `tool_sensors.g` (shared with tpost/tfree) | High |
-| G25 | Bypass: print with manually fed filament (hardware bypass sensor or virtual switch) without AFC tool changes | `bypass`, `virtual_bypass`, `pause_when_bypass_active` | A `Machine_bypass` flag that makes tfree/tpre/tpost skip and keeps the AFC extruder ratio 0 | Med |
-| G26 | Lane removal while idle (prep falls → lane empty, spool cleared) and tpre checking the **live** load switch instead of the record | `handle_prep_runout` (not printing), `load_state` | Add an `S0` edge on the lane trigger (`M581 … S0`, one trigger may hold both edges) and handle it in `trigger<N>.g`; read the load switch in tpre (bind as the hub J does) | Med |
-| G27 | Statistics: tool changes (with/without error), average load/unload/change time, lane load counts, cut count + blade-change date + warning threshold, espooler runtime | `AFC_stats`, `AFCExtruderStats` | `Status/stats.g` written by tpost/tfree; `tool_cut_threshold` warning in config_check | Low |
-| G28 | Load/unload stress test over one or all lanes, N iterations, random order | `AFC_TEST_LANES`, `TEST_LANE` | `macros/Test - Lanes`: `T<n>`, extrude 10 mm, `T-1`, stop on `AFC_error_count` change | Med |
-| G29 | User hooks: `park_pre_load`, `post_load_macro`, `post_unload_macro`, `post_prep_macro`, per-lane `custom_load_cmd`/`custom_unload_cmd`, custom cut/park/poop/kick/wipe/tip macro names | `[AFC]`, `[AFC_stepper]` | `if fileexists("0:/sys/AFC/user/post_load.g")` calls at fixed points | Med |
+| G25 | Bypass: print with manually fed filament (hardware bypass sensor or virtual switch) without AFC tool changes | `bypass`, `virtual_bypass`, `pause_when_bypass_active` | A `Machine_bypass` flag that makes tfree/tpre/tpost skip and keeps the AFC extruder ratio 0 | Med **done (K4-02)** |
+| G26 | Lane removal while idle (prep falls → lane empty, spool cleared) and tpre checking the **live** load switch instead of the record | `handle_prep_runout` (not printing), `load_state` | Add an `S0` edge on the lane trigger (`M581 … S0`, one trigger may hold both edges) and handle it in `trigger<N>.g`; read the load switch in tpre (bind as the hub J does) | Med **done (K3-04)** |
+| G27 | Statistics: tool changes (with/without error), average load/unload/change time, lane load counts, cut count + blade-change date + warning threshold, espooler runtime | `AFC_stats`, `AFCExtruderStats` | `Status/stats.g` written by tpost/tfree; `tool_cut_threshold` warning in config_check | Low **done (K4-04)** |
+| G28 | Load/unload stress test over one or all lanes, N iterations, random order | `AFC_TEST_LANES`, `TEST_LANE` | `macros/Test - Lanes`: `T<n>`, extrude 10 mm, `T-1`, stop on `AFC_error_count` change | Med **done (K4-03)** |
+| G29 | User hooks: `park_pre_load`, `post_load_macro`, `post_unload_macro`, `post_prep_macro`, per-lane `custom_load_cmd`/`custom_unload_cmd`, custom cut/park/poop/kick/wipe/tip macro names | `[AFC]`, `[AFC_stepper]` | `if fileexists("0:/sys/AFC/user/post_load.g")` calls at fixed points | Med **done (K6-02)** |
 | G31 | Hubless / direct lanes (`hub: direct`, virtual hub = any load switch) | `AFC_hub.is_virtual_pin`, `is_direct_hub` | tpre/tfree need a no-hub path using the load switch and lengths | Low |
 | G32 | Hub cutter (servo, Snappy) on unload | `afc_hub.hub_cut`, `HUB_CUT_TEST` | `M950 S` + `M280`, after the hub-clear in tfree | Low |
-| G33 | Cut macro parity: safe approach/exit around the pin (`safe_margin_xy`, `safe_move_first`), pin Z, servo-extended pin, restore position, cut accel; `Machine_cut_safe_margin`/`Machine_cut_restore_pos` are unused | `macros/Cut.cfg` | `cut.g` | Med |
-| G34 | Live-tunable settings with save: hub distance ±mm, bowden length, speeds, buffer factors, `tool_stn`, tip forming; persisted | `SET_HUB_DIST`/`SAVE_HUB_DIST`, `SET_BOWDEN_LENGTH`, `SET_LONG_MOVE_SPEED`, `UPDATE_TOOLHEAD_SENSORS`/`SAVE_EXTRUDER_VALUES`, `SET_TIP_FORMING` | Write overrides to `Status/user_overrides.g` (echo), loaded after the user vars | Low |
+| G33 | Cut macro parity: safe approach/exit around the pin (`safe_margin_xy`, `safe_move_first`), pin Z, servo-extended pin, restore position, cut accel; `Machine_cut_safe_margin`/`Machine_cut_restore_pos` are unused | `macros/Cut.cfg` | `cut.g` | Med **done (K5-01)** |
+| G34 | Live-tunable settings with save: hub distance ±mm, bowden length, speeds, buffer factors, `tool_stn`, tip forming; persisted | `SET_HUB_DIST`/`SAVE_HUB_DIST`, `SET_BOWDEN_LENGTH`, `SET_LONG_MOVE_SPEED`, `UPDATE_TOOLHEAD_SENSORS`/`SAVE_EXTRUDER_VALUES`, `SET_TIP_FORMING` | Write overrides to `Status/user_overrides.g` (echo), loaded after the user vars | Low **done (K4-06)** |
 | G35 | UI and tooling: live sensor states, AFC status panel, multi-unit BtnCmd, installer/updater | Mainsail/Fluidd panel, `afc/status`, `install-afc.sh` | DWC plugin or BtnCmd per unit; needs the sensors bound permanently (see 2.1) | Low |
 | G36 | TD-1 colour/TD scanner | `td1_*` | needs a host | n/a |
-| G37 | `remember_spool`, `SET_NEXT_SPOOL_ID` (NFC/scanner pre-assignment), vendor/filament name/multi-colour fields, weight check on assign | `AFC_spool` | `global.spool_next_id` consumed by triggers.g | Low |
-| G38 | AFC-owned pause/resume: Z-hop on pause, restore position on resume after an AFC error, longer idle timeout while paused | `AFC_PAUSE`, `AFC_RESUME`, `error_timeout` | Ship `pause.g`/`resume.g` examples that use `M226`/`G1 R1` correctly (AUDIT G07) | Med |
+| G37 | `remember_spool`, `SET_NEXT_SPOOL_ID` (NFC/scanner pre-assignment), vendor/filament name/multi-colour fields, weight check on assign | `AFC_spool` | `global.spool_next_id` consumed by triggers.g | Low **done (K6-05)** |
+| G38 | AFC-owned pause/resume: Z-hop on pause, restore position on resume after an AFC error, longer idle timeout while paused | `AFC_PAUSE`, `AFC_RESUME`, `error_timeout` | Ship `pause.g`/`resume.g` examples that use `M226`/`G1 R1` correctly (AUDIT G07) | Med **done (K6-03)** |
 | G39 | Toolchangers (lanes per head, standalone heads) and per-extruder macro variables | `AFC_Toolchanger`, `_AFC_*_VARS_<extruder>` | Stage 2 of D5 | Low |
 | G40 | Physical lane buttons (short = load/unload, long = eject) | `AFC_button` | `M950 J` + `M581` → generated trigger files | Low |
-| G41 | Automatic spool switch at a remaining-length threshold (not just a warning) | `auto_spool_switch` | `daemon.g` starts the same flow as `filament-error.g` when `AFC_spool_left` ≤ threshold and a backup lane exists | Low |
+| G41 | Automatic spool switch at a remaining-length threshold (not just a warning) | `auto_spool_switch` | `daemon.g` starts the same flow as `filament-error.g` when `AFC_spool_left` ≤ threshold and a backup lane exists | Low **done (K6-04)** |
 | G42 | Other unit types | §7 | n/a | n/a |
 
 (`G30` intentionally unused: per-filament default temperatures are `G17`.)

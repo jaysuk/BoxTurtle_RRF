@@ -13,6 +13,7 @@ hardware verification.
 | [docs/maintainers/GLOBALS.md](docs/maintainers/GLOBALS.md) | Every global: shape, index meanings, defaults, writers/readers |
 | [docs/maintainers/HARDWARE_RESOURCES.md](docs/maintainers/HARDWARE_RESOURCES.md) | Pin map, trigger/J/output numbering, bind/free lifecycle |
 | [docs/maintainers/RRF_NOTES.md](docs/maintainers/RRF_NOTES.md) | RRF language rules, OM units, 3.6/3.7 behaviour this code depends on |
+| [docs/maintainers/CALL_MAP.html](docs/maintainers/CALL_MAP.html) / [.md](docs/maintainers/CALL_MAP.md) | **Generated** call map of every file in `sys/` and `macros/`: callers, callees, parameters per call site, conditions. Regenerate with `python docs/maintainers/tools/callmap.py` after changing any call |
 | [docs/AUDIT.md](docs/AUDIT.md) | Issue tracker: bugs `Bxx`, improvements `Ixx`, gaps `Gxx`, RRF 3.7 adoption `Rxx`, doc errors `Dxx` |
 | [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | **Ordered task list for fixing/extending the macros** – follow it, ask the D1-D6 decisions first |
 | [docs/KLIPPER_GAP_ANALYSIS.md](docs/KLIPPER_GAP_ANALYSIS.md) | Comparison with the Klipper AFC add-on (v1.2.0 @ `5ea84ea`): flows, every file, every Klipper command/setting, gap register G18–G42, recommended order |
@@ -40,6 +41,7 @@ hardware verification.
 - One endstop per axis: any `M574 'f… P"nil"` frees whatever `'f` endstop exists.
 - Don't issue `T` inside tpre/tpost/tfree.
 
+- Macro parameter letters G, M, N and T are parsed as commands (`M98 … M2` is a lint warning): use other letters (the new helpers use `K`, `B`, `U`, `L`, `H`, `E`).
 - Parameter values handed to a macro must start with a digit, `"`, `{`, `.`, `-` or `+`; `[ ]` is the array literal (3.7) – `{a,b}` still works but new code uses `[ ]`. `&&`/`||`/`?:` short-circuit.
 
 ## Verification tools (run before and after every change)
@@ -69,6 +71,8 @@ For a question the tools can't answer, read RRF source (`Duet3D/RepRapFirmware`,
 5. Line numbers in AUDIT.md drift – re-locate by searching for the quoted code, not by line number.
 
 ## Roadmap context
+The Klipper parity plan (docs/KLIPPER_PARITY_PLAN.md) is implemented except K1-01/K1-02 part 2 (waiting for a hardware check by the user, KD1); see its status table. New state to know: `AFC_lane_state[u][l]` (0 empty … 7 error), the 1 s `daemon.g` loop with the `AFC_extruded_fwd` odometer and `AFC_runout_request` mailbox, `Status/overrides.g` (saved live tuning, wins over the user files), user hooks in `0:/sys/AFC/user/`.
+
 The audit (2026-10-04) is RRF-only and the whole IMPLEMENTATION_PLAN is implemented in the working tree (see the status block at its top
 for deviations). **Nothing has run on a printer**: AUDIT §7 is the hardware checklist. The Klipper comparison
 (AFCProject/AFC-Klipper-Add-On) is done: docs/KLIPPER_GAP_ANALYSIS.md (new defects B57–B59, gaps G18–G42, order in its §9).

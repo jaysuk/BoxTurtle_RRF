@@ -402,3 +402,25 @@ tool inherits that head's heater, fans, offsets and axis mapping. One motion sys
 ### Debug and log
 Set `Machine_debug = true` for step-by-step console output. Errors, tool change times and runouts are written to the AFC log when
 `Machine_log` is true.
+
+### Pause and resume
+Copy `sys/pause.g.example` and `sys/resume.g.example` to `0:/sys/pause.g` / `resume.g` if you do not have your own. Runout and error recovery unload and reload while the print is paused, so the head has to go back to the saved pause position on resume. `Machine_zhop` sets the Z hop.
+
+### Hooks and your own macros
+Put optional files in `0:/sys/AFC/user/`. The folder is not part of a release, so updating AFC never overwrites it. Every file is
+called with `A` = the RRF tool, `U` = the unit and `L` = the lane the tool draws from (the hooks) or with the parameters the AFC macro
+had (the replacements).
+
+| File | When | Notes |
+|---|---|---|
+| `pre_load.g` | start of every tool load (tpre), before anything moves | Klipper `park_pre_load` |
+| `post_load.g` | end of tpost, the tool is loaded and primed | Klipper `post_load_macro` |
+| `post_unload.g` | end of tfree | Klipper `post_unload_macro` |
+| `post_prep.g` | after a lane was fed to its park position | Klipper `post_prep_macro` |
+| `load_<u>_<l>.g` | **replaces** the hub -> toolhead part of tpre for that lane | `'f` is mapped to the lane at the hub; bring the filament to the toolhead like the AFC methods, call `M98 P"0:/sys/AFC/Macros/extruder_setup.g" A<tool> B1` at the end; on failure `afc_error.g ... Q1`, set `Machine_tpre_failed` and `M99`. Klipper `custom_load_cmd` |
+| `unload_<u>_<l>.g` | **replaces** the toolhead -> lane retraction of tfree for that lane | `'f` is mapped and set to the lane's total length; pull the filament back to the park position (`AFC_lanes[u][l][1]`) and leave no `'f` endstop bound; failure: `afc_error.g ... Q1 F1` and `M99`. Klipper `custom_unload_cmd` |
+| `cut.g`, `park.g`, `poop.g`, `kick.g`, `brush.g`, `tip_form.g` | **used instead of** the AFC macro of the same name when present | `park.g` gets `A1` (from tpost) or `A0` (from tfree); `tip_form.g` gets `A<tool>` and must set `global.AFC_tip_retracted`. Klipper `tool_cut_cmd`, `park_cmd`, `poop_cmd`, `kick_cmd`, `wipe_cmd`, `form_tip_cmd` |
+
+Rules: no `T` commands and no `abort` (they run inside tool changes, often during a print; report a problem with
+`M98 P"0:/sys/AFC/Macros/afc_error.g" S"text" T<lane tool> Q1` and `M99`), and free every pin you bind. Example `post_load.g`:
+`M118 S{"loaded tool " ^ param.A ^ " from unit " ^ param.U ^ " lane " ^ param.L}`.
